@@ -7,7 +7,7 @@ import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { acceptCandidates, extractFormB } from "../extensions/expertise/candidate-contract.mjs";
-import { groupingCases, PI_REVISION, transportCases, validationCases } from "./fixtures/expertise-candidates.mjs";
+import { appendix, envelope, escapedMarkerJson, groupingCases, markerCandidate, PI_REVISION, transportCases, validationCases } from "./fixtures/expertise-candidates.mjs";
 
 const source = resolve(process.argv[2] ?? "../../pi_config");
 const reference = mkdtempSync(join(tmpdir(), "copilot-expertise-pi-"));
@@ -47,6 +47,19 @@ try {
     assert.deepEqual(extractFormB(input), { payloads: pi, rejected: [] }, name);
   }
 
+  // Preserve ordinary parity and make the literal in-string marker difference explicit.
+  const markerTranscript = appendix(envelope(markerCandidate));
+  const [copilotMarker] = extractFormB(markerTranscript).payloads;
+  const [piMarker] = collector.extractCandidatePayloads(markerTranscript);
+  assert.equal(acceptCandidates(copilotMarker).accepted[0].body, markerCandidate.body);
+  assert.deepEqual(codes(gate.acceptCandidates(piMarker.rawJson).rejected), [
+    { index: -1, reason: "invalid-json" },
+  ]);
+  const escapedTranscript = appendix(escapedMarkerJson);
+  const [piEscaped] = collector.extractCandidatePayloads(escapedTranscript);
+  assert.deepEqual(extractFormB(escapedTranscript), { payloads: [piEscaped.rawJson], rejected: [] });
+  assert.equal(gate.acceptCandidates(piEscaped.rawJson).accepted[0].body, markerCandidate.body);
+
   // C5 will implement grouping. C1 records the pinned Pi outcomes for those fixtures.
   for (const fixture of groupingCases) {
     const { groups, rejected } = collector.coalesceCandidates(fixture.proposals);
@@ -65,7 +78,7 @@ try {
       assert.equal(group.bodyHashesByProposer, undefined, fixture.name);
     }
   }
-  console.log(`Pinned Pi ${PI_REVISION}: ${validationCases.length} validation, ${transportCases.length} transport, ${groupingCases.length} grouping cases passed.`);
+  console.log(`Pinned Pi ${PI_REVISION}: ${validationCases.length} validation, ${transportCases.length} transport, 2 marker compatibility checks, and ${groupingCases.length} grouping cases passed.`);
 } finally {
   rmSync(reference, { recursive: true, force: true });
 }

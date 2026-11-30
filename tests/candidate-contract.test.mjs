@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { acceptCandidates, extractFormB, MAX_FORM_B_BYTES, MAX_TRANSCRIPT_BYTES } from "../extensions/expertise/candidate-contract.mjs";
-import { appendix, body, candidate, envelope, secretCanaries, transportCases, validationCases } from "./fixtures/expertise-candidates.mjs";
+import { acceptCandidates, extractFormB, FORM_B_BEGIN, FORM_B_END, MAX_FORM_B_BYTES, MAX_TRANSCRIPT_BYTES } from "../extensions/expertise/candidate-contract.mjs";
+import { appendix, body, candidate, envelope, escapedMarkerJson, markerCandidate, secretCanaries, transportCases, validationCases } from "./fixtures/expertise-candidates.mjs";
 
 for (const { name, raw, accepted, rejected } of validationCases) {
   test(name, () => {
@@ -28,6 +28,36 @@ test("preserves body bytes from inside a specialist transcript", () => {
   const { accepted } = acceptCandidates(payloads[0]);
   assert.deepEqual(Buffer.from(accepted[0].body, "utf8"), Buffer.from(body, "utf8"));
   assert.equal(accepted[0].proposedBy, "claimed-specialist");
+});
+
+test("preserves literal markers, quotes, and backslashes inside a JSON string", () => {
+  const raw = envelope(markerCandidate);
+  const next = envelope(candidate);
+  const transcript = `${FORM_B_BEGIN}${raw}${FORM_B_END}\n${appendix(next)}`;
+  const { payloads, rejected } = extractFormB(transcript);
+  assert.deepEqual(payloads, [raw, next]);
+  assert.deepEqual(rejected, []);
+  assert.deepEqual(Buffer.from(acceptCandidates(payloads[0]).accepted[0].body), Buffer.from(markerCandidate.body));
+});
+
+test("preserves Pi-compatible escaped markers in candidate bodies", () => {
+  const { payloads } = extractFormB(appendix(escapedMarkerJson));
+  assert.deepEqual(payloads, [escapedMarkerJson]);
+  assert.equal(acceptCandidates(payloads[0]).accepted[0].body, markerCandidate.body);
+});
+
+test("recovers a valid block after malformed JSON", () => {
+  const raw = envelope(candidate);
+  const broken = '{"schemaVersion":1,"candidates":[{"body":"unterminated\\';
+  for (const newline of ["\n", "\r\n"]) {
+    const unclosed = `${FORM_B_BEGIN}${newline}${broken}${newline}${appendix(raw)}`;
+    assert.deepEqual(extractFormB(unclosed), { payloads: [raw], rejected: [] });
+  }
+
+  const { payloads } = extractFormB(`${appendix(broken)}\n${appendix(raw)}`);
+  assert.deepEqual(payloads, [broken, raw]);
+  assert.deepEqual(acceptCandidates(payloads[0]).rejected, [{ index: -1, reason: "invalid-json" }]);
+  assert.equal(acceptCandidates(payloads[1]).accepted[0].body, candidate.body);
 });
 
 test("enforces the UTF-8 byte cap at extraction and direct validation", () => {

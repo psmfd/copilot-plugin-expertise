@@ -54,6 +54,30 @@ function exceedsBytes(text, maxBytes) {
   return text.length > maxBytes || Buffer.byteLength(text, "utf8") > maxBytes;
 }
 
+function nextFormBMarker(transcript, start) {
+  let quoted = false;
+  let escaped = false;
+  for (let offset = start; offset < transcript.length; offset += 1) {
+    const char = transcript[offset];
+    if (char === "\r" || char === "\n") {
+      // Physical line breaks are invalid inside JSON strings. Reset so
+      // an unterminated string cannot hide a subsequent Form B block.
+      quoted = false;
+      escaped = false;
+    } else if (escaped) {
+      escaped = false;
+    } else if (quoted && char === "\\") {
+      escaped = true;
+    } else if (char === '"') {
+      quoted = !quoted;
+    } else if (!quoted && char === "<" &&
+        (transcript.startsWith(FORM_B_END, offset) || transcript.startsWith(FORM_B_BEGIN, offset))) {
+      return offset;
+    }
+  }
+  return -1;
+}
+
 // Form A paths and ordinary specialist prose stay outside this contract.
 export function extractFormB(transcript) {
   if (typeof transcript !== "string") {
@@ -71,16 +95,22 @@ export function extractFormB(transcript) {
     const begin = transcript.indexOf(FORM_B_BEGIN, cursor);
     if (begin === -1) break;
     const start = begin + FORM_B_BEGIN.length;
-    const end = transcript.indexOf(FORM_B_END, start);
-    if (end === -1) break;
+    const boundary = nextFormBMarker(transcript, start);
+    if (boundary === -1) break;
+    if (transcript.startsWith(FORM_B_BEGIN, boundary)) {
+      // Skip an unclosed block and resume at the next opening marker.
+      cursor = boundary;
+      index += 1;
+      continue;
+    }
 
-    const rawJson = transcript.slice(start, end).trim();
+    const rawJson = transcript.slice(start, boundary).trim();
     if (exceedsBytes(rawJson, MAX_FORM_B_BYTES)) {
       rejected.push({ index, reason: "payload-too-large" });
     } else if (rawJson.length > 0) {
       payloads.push(rawJson);
     }
-    cursor = end + FORM_B_END.length;
+    cursor = boundary + FORM_B_END.length;
     index += 1;
   }
   return { payloads, rejected };

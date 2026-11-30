@@ -24,6 +24,18 @@ export const envelope = (...candidates) => JSON.stringify({ schemaVersion: 1, ca
 export const appendix = (rawJson) =>
   `<!-- BEGIN EXPERTISE_CANDIDATES -->\n${rawJson}\n<!-- END EXPERTISE_CANDIDATES -->`;
 
+export const markerCandidate = {
+  ...candidate,
+  body: [
+    "# Form B example",
+    'A "quoted" label and a literal backslash \\',
+    "<!-- BEGIN EXPERTISE_CANDIDATES -->",
+    "<!-- END EXPERTISE_CANDIDATES -->",
+    'More Markdown after the closer: \\"quoted" 🧪\\',
+  ].join("\r\n"),
+};
+export const escapedMarkerJson = envelope(markerCandidate).replaceAll("<", "\\u003c");
+
 export const secretCanaries = [
   ["-----BEGIN ", "ENCRYPTED ", "PRIVATE KEY-----"].join(""),
   ["AK", "IA", "X".repeat(16)].join(""),
