@@ -1,0 +1,6 @@
+{
+  "name": "copilot-expertise",
+  "version": "0.1.0",
+  "description": "Read-only SQLite expertise search prototype for GitHub Copilot",
+  "extensions": "extensions"
+}
