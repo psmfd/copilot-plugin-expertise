@@ -1,0 +1,15 @@
+SESSION_HANDOFF.md
+/rollout/
+/artifacts/
+/.local/
+.env
+.env.*
+auth.json
+node_modules/
+__pycache__/
+*.pyc
+*.db
+*.sqlite
+*.sqlite3*
+*.pem
+*.key

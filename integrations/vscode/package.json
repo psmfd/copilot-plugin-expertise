@@ -1,0 +1,42 @@
+{
+  "name": "copilot-expertise-snapshot",
+  "displayName": "Copilot Expertise Snapshot",
+  "publisher": "local-expertise",
+  "version": "0.1.0",
+  "engines": {
+    "vscode": "^1.148.0"
+  },
+  "extensionKind": ["ui"],
+  "main": "./extension.cjs",
+  "contributes": {
+    "languageModelTools": [
+      {
+        "name": "local-expertise_expertise_search",
+        "toolReferenceName": "expertise_search",
+        "displayName": "Expertise Search",
+        "userDescription": "Search the approved synthetic expertise snapshot.",
+        "modelDescription": "Search the local, operator-published synthetic expertise snapshot. Returns approved advisory records with provenance.",
+        "canBeReferencedInPrompt": true,
+        "inputSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "query": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000,
+              "description": "What approved expertise to find."
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10,
+              "description": "Maximum result count, default 5."
+            }
+          },
+          "required": ["query"]
+        }
+      }
+    ]
+  }
+}
