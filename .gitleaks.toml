@@ -1,0 +1,13 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Three verified public model-file SHA-256 pins mistaken for generic keys"
+condition = "AND"
+regexTarget = "secret"
+paths = ['''(^|/)extensions/expertise/engine\.py$''']
+regexes = [
+  "^5d5b662e421ea9fac075174bb0688ee0d9431699900b90662acd44b2a350503a$",
+  "^91f1def9b9391fdabe028cd3f3fcc4efd34e5d1f08c3bf2de513ebb5911a1854$",
+  "^9ca59277519f6e3692c8685e26b94d4afca2d5438deff66483db495e48735810$",
+]
