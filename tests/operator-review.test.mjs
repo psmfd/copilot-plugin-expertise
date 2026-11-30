@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
@@ -11,8 +11,8 @@ import { openPendingStore } from "../extensions/expertise/pending-store.mjs";
 import { runOperatorReview } from "../scripts/operator-review-terminal.mjs";
 import { candidate, fullCandidate } from "./fixtures/expertise-candidates.mjs";
 
-const reviewer = 12000;
-const submitter = { uid: 12001, sessionId: "session-a", invocationId: "child-a", agentId: "shell-expert" };
+const [reviewer, submitterUid, secondReviewer] = [12000, 12001, 12002, 12003].filter((uid) => uid !== process.geteuid());
+const submitter = { uid: submitterUid, sessionId: "session-a", invocationId: "child-a", agentId: "shell-expert" };
 const key = "00000000-0000-4000-8000-000000000001";
 const request = (value = candidate) => Buffer.from(JSON.stringify({ idempotencyKey: key, candidate: value }));
 
@@ -108,15 +108,20 @@ test("binds exact candidate data and provenance and consumes a failed preview", 
     assert.equal(next.createHash, preview.createHash);
     withDatabase(fixture, (db) => db.exec("UPDATE submissions SET invocation_id = 'child-b';"));
     assert.equal(review.decide(next, "approved"), "fresh-review-required");
-    assert.equal(review.decide(next, "approved"), "fresh-review-required");
+    withDatabase(fixture, (db) => db.prepare("UPDATE submissions SET invocation_id = ?").run(submitter.invocationId));
+    const fresh = review.preview(fixture.receipt);
+    assert.equal(fresh.recordHash, next.recordHash);
     assert.deepEqual(review.pendingReceipts(), [fixture.receipt]);
+    assert.equal(review.decide(next, "approved"), "fresh-review-required");
+    assert.equal(review.decide(fresh, "approved"), "approved");
   });
+  assert.equal(withDatabase(fixture, (db) => db.prepare("SELECT count(*) AS count FROM review_decisions").get().count), 1);
 });
 
 test("allows just one decision for two simultaneously valid previews", (t) => {
   const fixture = seed(t);
   withReview(fixture, reviewer, (first) => {
-    withReview(fixture, 12002, (second) => {
+    withReview(fixture, secondReviewer, (second) => {
       const previewA = first.preview(fixture.receipt);
       const previewB = second.preview(fixture.receipt);
       assert.equal(first.decide(previewA, "approved"), "approved");
@@ -166,10 +171,10 @@ test("keeps the record pending after a reviewer dies before commit", (t) => {
     db.prepare(
       "INSERT INTO review_decisions " +
       "(receipt, action, reviewer, reviewed_at, review_sha256, create_sha256, confirmation_id) " +
-      "VALUES (?, 'approved', 'uid:12000', 'synthetic-time', 'synthetic-record', 'synthetic-create', 'interrupted')"
-    ).run(process.argv[2]);
+      "VALUES (?, 'approved', ?, 'synthetic-time', 'synthetic-record', 'synthetic-create', 'interrupted')"
+    ).run(process.argv[2], process.argv[3]);
     process.kill(process.pid, "SIGKILL");
-  `, fixture.filename, fixture.receipt]);
+  `, fixture.filename, fixture.receipt, `uid:${reviewer}`]);
   assert.equal(child.signal, "SIGKILL");
   withReview(fixture, reviewer, (review) => {
     assert.deepEqual(review.pendingReceipts(), [fixture.receipt]);
@@ -178,6 +183,49 @@ test("keeps the record pending after a reviewer dies before commit", (t) => {
   const decision = withDatabase(fixture, (db) => db.prepare("SELECT * FROM review_decisions").get());
   assert.equal(decision.action, "rejected");
   assert.notEqual(decision.confirmation_id, "interrupted");
+});
+
+test("recovers a spilled decision from the hot rollback journal", (t) => {
+  const fixture = seed(t, fullCandidate);
+  const original = withDatabase(fixture, (db) => {
+    // Preallocate enough pages to evict the dirty decision pages from the child cache.
+    db.exec(`
+      CREATE TABLE spill_fixture (payload BLOB NOT NULL) STRICT;
+      WITH RECURSIVE pages(n) AS (VALUES (1) UNION ALL SELECT n + 1 FROM pages WHERE n < 32)
+      INSERT INTO spill_fixture SELECT zeroblob(8192) FROM pages;
+    `);
+    return db.prepare("SELECT * FROM submissions").get();
+  });
+  const confirmation = "synthetic-uncommitted-spilled-decision";
+  const child = spawnSync(process.execPath, ["--input-type=module", "-e", `
+    import { DatabaseSync } from "node:sqlite";
+    const [filename, receipt, actor, confirmation] = process.argv.slice(1);
+    const db = new DatabaseSync(filename);
+    db.exec("PRAGMA journal_mode = DELETE; PRAGMA synchronous = EXTRA; PRAGMA cache_size = 4; PRAGMA cache_spill = ON;");
+    db.exec("BEGIN IMMEDIATE");
+    db.prepare(
+      "INSERT INTO review_decisions " +
+      "(receipt, action, reviewer, reviewed_at, review_sha256, create_sha256, confirmation_id) " +
+      "VALUES (?, 'approved', ?, 'synthetic-time', 'synthetic-record', 'synthetic-create', ?)"
+    ).run(receipt, actor, confirmation);
+    db.exec("UPDATE spill_fixture SET payload = CAST(printf('%08192d', rowid) AS BLOB);");
+    process.kill(process.pid, "SIGKILL");
+  `, fixture.filename, fixture.receipt, `uid:${reviewer}`, confirmation], { encoding: "utf8", timeout: 10000 });
+  assert.equal(child.signal, "SIGKILL", child.stderr);
+  // Read both files before any SQLite connection can recover them.
+  const journal = readFileSync(`${fixture.filename}-journal`);
+  assert.ok(journal.length > 512);
+  assert.equal(journal.subarray(0, 8).toString("hex"), "d9d505f920a163d7");
+  assert.ok(readFileSync(fixture.filename).includes(confirmation), "the uncommitted decision reached the database file");
+
+  withReview(fixture, reviewer, (review) => {
+    assert.equal(readFileSync(fixture.filename).includes(confirmation), false);
+    assert.deepEqual(review.pendingReceipts(), [fixture.receipt]);
+    assert.deepEqual(withDatabase(fixture, (db) => db.prepare("SELECT * FROM submissions").get()), original);
+    assert.equal(review.decide(review.preview(fixture.receipt), "rejected"), "rejected");
+  });
+  const decisions = withDatabase(fixture, (db) => db.prepare("SELECT receipt, action FROM review_decisions").all());
+  assert.deepEqual(decisions.map(({ receipt, action }) => [receipt, action]), [[fixture.receipt, "rejected"]]);
 });
 
 test("pages the complete record before confirmation and escapes terminal controls", (t) => {
