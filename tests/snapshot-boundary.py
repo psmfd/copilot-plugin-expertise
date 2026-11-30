@@ -11,11 +11,85 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from unittest import TestCase
 from unittest.mock import patch
 
 
 PROJECT = Path(__file__).resolve().parents[1]
 PUBLISHER = PROJECT / "scripts" / "publish-snapshot.py"
+
+
+def verify_initialization(parent, gid):
+    initialize = runpy.run_path(str(PUBLISHER))["initialize"]
+    implementation = initialize.__globals__
+    assertions = TestCase()
+    original_read = Path.read_bytes
+
+    def fail_reader_copy(path):
+        if path.name == "snapshot-reader.mjs":
+            raise OSError("synthetic reader copy failure")
+        return original_read(path)
+
+    modes = (False, True) if sys.platform == "darwin" else (False,)
+    for pilot in modes:
+        root = parent / ("retry-pilot" if pilot else "retry-standard")
+        with patch.object(Path, "read_bytes", fail_reader_copy):
+            with assertions.assertRaisesRegex(OSError, "synthetic reader copy failure"):
+                initialize(root, gid, pilot=pilot)
+        assert not os.path.lexists(root)
+        assert not list(parent.glob(".expertise-init-*"))
+        initialize(root, gid, pilot=pilot)
+        assert (root / "plugin/extensions/expertise/snapshot-reader.mjs").is_file()
+        with assertions.assertRaises(FileExistsError):
+            initialize(root, gid, pilot=pilot)
+
+    root = parent / "occupied"
+    root.mkdir()
+    with assertions.assertRaises(FileExistsError):
+        initialize(root, gid)
+    root.rmdir()
+    root.symlink_to(parent / "absent")
+    with assertions.assertRaises(FileExistsError):
+        initialize(root, gid)
+    assert root.is_symlink()
+    root.unlink()
+
+    # Simulate a destination created after the initial check, before the rename.
+    build = implementation["build_installation"]
+    created = []
+
+    def racing_build(staged, group, *, pilot):
+        build(staged, group, pilot=pilot)
+        root.mkdir()
+        created.append(root.stat().st_ino)
+
+    with patch.dict(implementation, {"build_installation": racing_build}):
+        with assertions.assertRaises(FileExistsError):
+            initialize(root, gid)
+    assert root.stat().st_ino == created[0] and not list(root.iterdir())
+
+    root = parent / "simultaneous"
+    command = [sys.executable, "-I", PUBLISHER, "--root", root, "init", "--reader-gid", str(gid)]
+    with subprocess.Popen(command, stderr=subprocess.PIPE, text=True) as first:
+        with subprocess.Popen(command, stderr=subprocess.PIPE, text=True) as second:
+            first.communicate(timeout=20)
+            second.communicate(timeout=20)
+    assert sorted((first.returncode, second.returncode)) == [0, 1]
+    assert (root / "plugin/extensions/expertise/snapshot-reader.mjs").is_file()
+    assert not list(parent.glob(".expertise-init-*"))
+
+    root = parent / "visible-after-parent-sync-failure"
+    flush_directory = implementation["flush_directory"]
+
+    def fail_parent_sync(path):
+        if path == parent:
+            raise OSError("synthetic parent sync failure")
+        flush_directory(path)
+
+    with patch.dict(implementation, {"flush_directory": fail_parent_sync}):
+        with assertions.assertRaisesRegex(RuntimeError, "Installation is visible"):
+            initialize(root, gid)
+    assert (root / "plugin/extensions/expertise/snapshot-reader.mjs").is_file()
 
 
 def main():
@@ -37,6 +111,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="expertise-snapshot-", dir=Path("/tmp").resolve()) as scratch:
         parent = Path(scratch)
         parent.chmod(0o755)
+        verify_initialization(parent, reader.pw_gid)
         root = parent / "operator-install"
         workspace = parent / "reader-workspace"
         workspace.mkdir()

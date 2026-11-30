@@ -213,7 +213,7 @@ async function search(request, editor) {
     await verifyNoSidecars(path);
     const executable = await operatorPath(sqlite, false);
     if (!(executable.mode & 0o111)) throw new Error("The system SQLite CLI is unavailable.");
-    const tokens = query.match(/[\p{L}\p{N}]+/gu)?.slice(0, 32) ?? [];
+    const tokens = query.match(/[\p{L}\p{N}]+/gu) ?? [];
     const empty = pilot ? "No approved expertise entries matched." : "No approved synthetic expertise entries matched.";
     if (!tokens.length) return empty;
     // Only the lexer output above enters the FTS literal. It contains letters and numbers.

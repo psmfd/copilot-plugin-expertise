@@ -295,7 +295,7 @@ def open_fixture(state, config):
 
 
 def keyword_matches(db, query):
-    tokens = re.findall(r"[^\W_]+", query)[:32]
+    tokens = re.findall(r"[^\W_]+", query)
     if not tokens:
         return []
     expression = " OR ".join(f'"{token}"' for token in tokens)

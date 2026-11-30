@@ -54,6 +54,14 @@ test("excludes exact pending matches and treats FTS syntax as text", async () =>
   assert.deepEqual((await readdir(state)).sort(), ["config.json", database.split("/").at(-1)]);
 });
 
+test("searches the complete accepted query and still excludes pending matches", async () => {
+  const distinct = Array.from({ length: 996 }, (_, index) => String.fromCodePoint(0x4e00 + index)).join(" ");
+  for (const query of ["zzzz ".repeat(32) + "SQLite", "z ".repeat(996) + "SQLite", distinct + " SQLite"]) {
+    assert.deepEqual(resultIds(await search({ query }, state)), ["sqlite-online-backup"]);
+  }
+  assert.match(await search({ query: "zzzz ".repeat(32) + "fjordwhistle" }, state), /^No approved/);
+});
+
 test("rejects malformed, oversized, and workspace-selection fields", async () => {
   for (const request of [
     null, [], {}, {query: " "}, {query: "a\u0000"}, {query: "\ud800"},

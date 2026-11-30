@@ -9,6 +9,7 @@ import pwd
 import runpy
 import subprocess
 import sys
+from unittest import TestCase
 from unittest.mock import patch
 
 
@@ -78,6 +79,10 @@ def main():
     assert "cli-pilot-backup" in query("database backup")
     assert FIRST["source"] in query("database backup")
     assert query("Quartzharbor") == "No approved expertise entries matched."
+    distinct = " ".join(chr(0x4e00 + index) for index in range(996))
+    for words in ("zzzz " * 32 + "SQLite", "z " * 996 + "SQLite", distinct + " SQLite"):
+        assert "cli-pilot-backup" in query(words)
+    assert query("zzzz " * 32 + "Quartzharbor") == "No approved expertise entries matched."
 
     draft([FIRST, dict(SECOND, status="pending")])
     rejected()
@@ -92,6 +97,26 @@ def main():
 
     draft([SECOND])
     implementation = runpy.run_path(str(PUBLISHER))
+    pilot_publish = implementation["pilot_publish"]
+    function_globals = pilot_publish.__globals__
+    history = private / "history"
+    flush_directory = function_globals["flush_directory"]
+    assertions = TestCase()
+
+    def fail_history_sync(path):
+        if path == history:
+            raise OSError("synthetic history sync failure")
+        flush_directory(path)
+
+    # The first try adds the archive. The second finds it already present.
+    with patch.dict(function_globals, {"flush_directory": fail_history_sync}):
+        for _ in range(2):
+            with assertions.assertRaisesRegex(OSError, "synthetic history sync failure"):
+                pilot_publish(root, entries=export)
+            assert len(list(history.glob("*.sqlite3"))) == 2
+            assert hashlib.sha256(current.read_bytes()).hexdigest() == initial
+            assert list(published.iterdir()) == [current]
+
     replace = os.replace
 
     def fail_activation(source, target):
@@ -101,7 +126,7 @@ def main():
 
     with patch.object(os, "replace", fail_activation):
         try:
-            implementation["pilot_publish"](root, entries=export)
+            pilot_publish(root, entries=export)
         except OSError as error:
             assert str(error) == "synthetic pre-activation failure"
         else:

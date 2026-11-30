@@ -2,6 +2,8 @@
 
 import argparse
 from contextlib import closing, contextmanager
+import ctypes
+import errno
 import fcntl
 import hashlib
 import json
@@ -83,18 +85,55 @@ def reader_permissions(path, gid, *, directory=False):
     path.chmod(0o750 if directory else 0o440)
 
 
+def install_without_replacing(source, destination):
+    libc = ctypes.CDLL(None, use_errno=True)
+    if sys.platform == "darwin":
+        rename = libc.renamex_np
+        rename.argtypes = (ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint)
+        result = rename(os.fsencode(source), os.fsencode(destination), 0x00000004)  # RENAME_EXCL
+    elif sys.platform == "linux" and hasattr(libc, "renameat2"):
+        rename = libc.renameat2
+        rename.argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint)
+        # AT_FDCWD and RENAME_NOREPLACE from Linux's userspace headers.
+        result = rename(-100, os.fsencode(source), -100, os.fsencode(destination), 1)
+    else:
+        raise OSError(errno.ENOTSUP, "Atomic no-replace installation is unavailable.", destination)
+    if result != 0:
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error), destination)
+
+
 def initialize(root, gid, *, pilot=False):
     check_directory(root.parent, 0)
+    if os.path.lexists(root):
+        raise FileExistsError(errno.EEXIST, "An installation path already exists.", root)
+    with tempfile.TemporaryDirectory(prefix=".expertise-init-", dir=root.parent) as staging:
+        installation = Path(staging) / "installation"
+        build_installation(installation, gid, pilot=pilot)
+        install_without_replacing(installation, root)
+        try:
+            flush_directory(root.parent)
+        except OSError as error:
+            raise RuntimeError(
+                "Installation is visible, but its parent directory sync failed. Inspect it before retrying."
+            ) from error
+
+
+def build_installation(root, gid, *, pilot):
     root.mkdir(mode=0o700)
     for name in ("private", "published", "plugin"):
         (root / name).mkdir(mode=0o700)
     private = root / "private"
     if pilot:
         (private / "history").mkdir(mode=0o700)
+        flush_directory(private / "history")
     else:
-        with closing(sqlite3.connect(private / "canonical.sqlite3")) as db, db:
+        canonical = private / "canonical.sqlite3"
+        with closing(sqlite3.connect(canonical)) as db, db:
             db.execute("CREATE TABLE records (id TEXT PRIMARY KEY, title TEXT, body TEXT, status TEXT, introduced INTEGER)")
             db.executemany("INSERT INTO records VALUES (?, ?, ?, ?, ?)", RECORDS)
+        flush(canonical)
+    flush_directory(private)
 
     plugin = root / "plugin"
     extension = plugin / "extensions" / "expertise"
@@ -112,8 +151,10 @@ def initialize(root, gid, *, pilot=False):
         (extension / PILOT_MARKER).write_text("1\n")
     for path in sorted(plugin.rglob("*"), reverse=True):
         reader_permissions(path, gid, directory=path.is_dir())
+        (flush_directory if path.is_dir() else flush)(path)
     for path in (plugin, root / "published", root):
         reader_permissions(path, gid, directory=True)
+        flush_directory(path)
 
 
 def install_vscode(root):
@@ -443,7 +484,6 @@ def pilot_publish(root, *, entries=None, generation=None):
                 shutil.copyfile(artifact, private_copy)
                 flush(private_copy)
                 os.rename(private_copy, archive)
-                flush_directory(history)
         if not GENERATION.fullmatch(generation):
             raise ValueError("Invalid pilot generation.")
         archive = history / f"{generation}.sqlite3"
@@ -452,6 +492,7 @@ def pilot_publish(root, *, entries=None, generation=None):
                 or stat.S_IMODE(info.st_mode) != 0o600 or info.st_size > MAX_PILOT_ARTIFACT
                 or digest(archive) != generation):
             raise ValueError("The private pilot generation failed verification.")
+        flush_directory(history)
         if entries is None:
             shutil.copyfile(archive, artifact)
         activate_pilot(root, generation, artifact)
