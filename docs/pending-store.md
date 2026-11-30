@@ -23,3 +23,6 @@ disposable macOS guest with the system Python installed:
 ```sh
 sudo /absolute/path/to/node tests/pending-store-macos-boundary.mjs
 ```
+
+See [operator review](operator-review.md) for the separate C6 command and the
+v2 decision ledger.

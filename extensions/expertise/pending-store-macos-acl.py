@@ -55,8 +55,8 @@ def require_safe_acl(fd, *, ancestor=False):
         libc.acl_free(acl)
 
 
-def check_existing_objects(directory_fd, uid):
-    for name in ("pending.sqlite3", "pending.sqlite3-journal"):
+def check_objects(directory_fd, uid, names):
+    for name in names:
         try:
             fd = os.open(name, OPEN_METADATA, dir_fd=directory_fd)
         except FileNotFoundError:
@@ -71,7 +71,7 @@ def check_existing_objects(directory_fd, uid):
             os.close(fd)
 
 
-def check_directory(directory):
+def check_directory(directory, names):
     uid = os.geteuid()
     anchor, *parts = PurePath(directory).parts
     if anchor != "/" or not parts or ".." in parts:
@@ -95,13 +95,16 @@ def check_directory(directory):
         if info.st_uid != uid or stat.S_IMODE(info.st_mode) != 0o700:
             raise ValueError("Queue directory must be worker-owned and private.")
         require_safe_acl(fd)
-        check_existing_objects(fd, uid)
+        check_objects(fd, uid, names)
     finally:
         os.close(fd)
 
 
 if __name__ == "__main__":
     try:
-        check_directory(sys.argv[1])
+        names = ("review-policy.json",) if sys.argv[2:] == ["--review-policy"] else (
+            "pending.sqlite3", "pending.sqlite3-journal"
+        )
+        check_directory(sys.argv[1], names)
     except (OSError, ValueError):
         sys.exit(1)

@@ -21,7 +21,7 @@ jobs:
           bash -n setup.sh
           while IFS= read -r -d '' file; do
             node --check "$file"
-          done < <(find extensions integrations tests -type f \( -name '*.mjs' -o -name '*.cjs' \) -print0)
+          done < <(find extensions integrations scripts tests -type f \( -name '*.mjs' -o -name '*.cjs' \) -print0)
           python3 - <<'PY'
           import ast
           import json
