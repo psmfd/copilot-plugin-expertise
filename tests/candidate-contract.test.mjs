@@ -60,6 +60,17 @@ test("recovers a valid block after malformed JSON", () => {
   assert.equal(acceptCandidates(payloads[1]).accepted[0].body, candidate.body);
 });
 
+test("recovers an opener on the same line as an unterminated JSON string", () => {
+  const raw = envelope(markerCandidate);
+  const broken = FORM_B_BEGIN + '{"body":"unterminated';
+  for (const newline of ["\n", "\r\n"]) {
+    const validBlock = appendix(raw).replaceAll("\n", newline);
+    const result = extractFormB(broken + validBlock);
+    assert.deepEqual(result, { payloads: [raw], rejected: [] });
+    assert.equal(acceptCandidates(result.payloads[0]).accepted[0].body, markerCandidate.body);
+  }
+});
+
 test("enforces the UTF-8 byte cap at extraction and direct validation", () => {
   const baseBytes = Buffer.byteLength(envelope({ ...candidate, body: "" }));
   const remaining = MAX_FORM_B_BYTES - baseBytes;

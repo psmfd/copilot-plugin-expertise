@@ -57,12 +57,16 @@ function exceedsBytes(text, maxBytes) {
 function nextFormBMarker(transcript, start) {
   let quoted = false;
   let escaped = false;
+  let skippedOpening = -1;
   for (let offset = start; offset < transcript.length; offset += 1) {
     const char = transcript[offset];
     if (char === "\r" || char === "\n") {
-      // Physical line breaks are invalid inside JSON strings. Reset so
-      // an unterminated string cannot hide a subsequent Form B block.
+      // A physical line break proves the current string is malformed.
+      if (skippedOpening !== -1) return skippedOpening;
       quoted = false;
+      escaped = false;
+    } else if (quoted && char === "<" && transcript.startsWith(FORM_B_BEGIN, offset)) {
+      skippedOpening = offset;
       escaped = false;
     } else if (escaped) {
       escaped = false;
@@ -70,6 +74,7 @@ function nextFormBMarker(transcript, start) {
       escaped = true;
     } else if (char === '"') {
       quoted = !quoted;
+      skippedOpening = -1;
     } else if (!quoted && char === "<" &&
         (transcript.startsWith(FORM_B_END, offset) || transcript.startsWith(FORM_B_BEGIN, offset))) {
       return offset;
