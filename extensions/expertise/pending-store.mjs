@@ -1,7 +1,9 @@
+import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { closeSync, lstatSync, openSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { fileURLToPath } from "node:url";
 import { TextDecoder } from "node:util";
 
 import { acceptCandidates, MAX_FORM_B_BYTES } from "./candidate-contract.mjs";
@@ -24,6 +26,14 @@ function fileInfo(path) {
 function requirePrivateDirectory(directory, uid) {
   if (!isAbsolute(directory) || realpathSync(directory) !== directory) {
     throw new Error("Queue directory must be canonical.");
+  }
+  if (process.platform === "darwin") {
+    // Inspect the modes and ACLs on the same descriptors before opening SQLite.
+    const checker = fileURLToPath(new URL("./pending-store-macos-acl.py", import.meta.url));
+    execFileSync("/usr/bin/python3", ["-I", "-B", checker, directory], {
+      env: { LC_ALL: "C" }, stdio: "ignore", timeout: 5000, killSignal: "SIGKILL",
+    });
+    return;
   }
   const info = lstatSync(directory);
   if (!info.isDirectory() || info.uid !== uid || (info.mode & 0o7777) !== 0o700) {
