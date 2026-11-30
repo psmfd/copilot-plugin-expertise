@@ -1,29 +1,14 @@
 // Installed only in the operator-owned review tree.
 import { execFileSync } from "node:child_process";
-import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync, writeSync } from "node:fs";
+import { closeSync, constants, fstatSync, openSync, readSync, writeSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { isatty } from "node:tty";
 import { fileURLToPath } from "node:url";
 
-import { openOperatorReview } from "../extensions/expertise/operator-review.mjs";
-import { runOperatorReview } from "./operator-review-terminal.mjs";
-
 const entry = fileURLToPath(import.meta.url);
 const installation = dirname(dirname(entry));
+const verifiedCommand = `/usr/bin/python3 -I -B ${join(installation, "scripts/verify-review-launch.py")}`;
 const validUid = (uid) => Number.isSafeInteger(uid) && uid > 0 && uid < 2 ** 32 - 1;
-
-function trustedInstallation() {
-  if (realpathSync(entry) !== entry) throw new Error("Review installation is unavailable.");
-  for (let path = entry; ; path = dirname(path)) {
-    const info = lstatSync(path);
-    const isSharedTemp = path !== entry && info.isDirectory() && Boolean(info.mode & 0o1000);
-    if (info.uid !== 0 || (!isSharedTemp && (info.mode & 0o022)) ||
-        !(path === entry ? info.isFile() && info.nlink === 1 : info.isDirectory())) {
-      throw new Error("Review installation is unavailable.");
-    }
-    if (path === dirname(path)) return;
-  }
-}
 
 function loadPolicy() {
   const directory = join(installation, "review-config");
@@ -67,17 +52,16 @@ function controllingTerminal(fd) {
   };
 }
 
-function main() {
+async function main() {
   const reviewerText = process.env.SUDO_UID ?? "";
   const reviewer = Number(reviewerText);
   if (process.platform !== "darwin" || process.getuid() !== 0 || process.geteuid() !== 0 ||
       process.argv.length !== 2 || !/^\d+$/.test(reviewerText) || !validUid(reviewer) ||
-      process.env.SUDO_COMMAND !== `${process.execPath} ${entry}` ||
+      process.env.SUDO_COMMAND !== verifiedCommand || process.execPath !== join(installation, "node") ||
       !process.stdin.isTTY || !process.stdout.isTTY) {
     throw new Error("Review requires an authorized operator terminal.");
   }
 
-  trustedInstallation();
   const { queueDirectory, workerUid, workerGid, reviewerUids } = loadPolicy();
   if (!Array.isArray(reviewerUids) || !reviewerUids.every(validUid) || !reviewerUids.includes(reviewer) ||
       !validUid(workerUid) || !validUid(workerGid) || reviewerUids.includes(workerUid) ||
@@ -98,6 +82,8 @@ function main() {
         process.getgroups().some((group) => group !== workerGid)) {
       throw new Error("Review executor identity is unavailable.");
     }
+    const { openOperatorReview } = await import("../extensions/expertise/operator-review.mjs");
+    const { runOperatorReview } = await import("./operator-review-terminal.mjs");
     const store = openOperatorReview(queueDirectory, reviewer);
     try {
       const result = runOperatorReview(store, terminal);
@@ -117,7 +103,7 @@ function main() {
 }
 
 try {
-  process.exitCode = main();
+  process.exitCode = await main();
 } catch {
   process.stderr.write("Operator review is unavailable or unauthorized.\n");
   process.exitCode = 2;

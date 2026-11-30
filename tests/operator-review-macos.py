@@ -22,6 +22,7 @@ import time
 
 SOURCE = Path(__file__).resolve().parents[1]
 SUDO = "/usr/bin/sudo"
+PYTHON = "/usr/bin/python3"
 BASE_ENV = {"LANG": "C.UTF-8", "PATH": "/usr/bin:/bin:/usr/sbin:/sbin"}
 
 
@@ -87,6 +88,61 @@ def terminal_session(argv, account, receipt=None, action="approve"):
             os.waitpid(pid, 0)
 
 
+def check_unsafe_installation(command, reviewer, node, install, database, worker_uid):
+    original = database.read_bytes()
+    real_node = node.with_name("original-node")
+    node.rename(real_node)
+    node.write_text("#!/bin/sh\nprintf 'Node started before verification.\\n'\nexit 37\n")
+    node.chmod(0o755)
+
+    def refuses():
+        status, display = terminal_session(command, reviewer)
+        assert status == 2 and "Operator review is unavailable or unauthorized." in display, display
+        assert database.read_bytes() == original
+        assert not database.with_name("pending.sqlite3-journal").exists()
+
+    module = install / "scripts/operator-review-terminal.mjs"
+    helper = install / "extensions/expertise/pending-store-macos-acl.py"
+    ancestor = helper.parent
+    saved = helper.with_name("saved-acl-helper")
+    try:
+        # Prove the tripwire itself executes for an otherwise trusted tree.
+        status, display = terminal_session(command, reviewer)
+        assert status == 37 and "Node started before verification." in display, display
+
+        node.chmod(0o775)
+        refuses()
+        node.chmod(0o755)
+        os.chown(module, worker_uid, 0)
+        refuses()
+        os.chown(module, 0, 0)
+        ancestor.chmod(0o775)
+        refuses()
+        ancestor.chmod(0o755)
+
+        for path, acl in [(helper, "everyone allow write"), (ancestor, "everyone allow delete_child")]:
+            mode = path.stat().st_mode
+            subprocess.run(["/bin/chmod", "+a", acl, path], check=True)
+            try:
+                assert path.stat().st_mode == mode
+                refuses()
+            finally:
+                subprocess.run(["/bin/chmod", "-N", path], check=True)
+
+        helper.rename(saved)
+        refuses()
+        helper.symlink_to(saved)
+        refuses()
+        helper.unlink()
+        os.link(saved, helper)
+        refuses()
+        helper.unlink()
+        saved.rename(helper)
+    finally:
+        node.unlink()
+        real_node.rename(node)
+
+
 def qualify(install, runtime):
     reviewer = pwd.getpwnam("daemon")
     submitter = pwd.getpwnam("_www")
@@ -105,13 +161,15 @@ def qualify(install, runtime):
         "extensions/expertise/operator-review.mjs",
         "scripts/operator-review-terminal.mjs",
         "scripts/review-pending.mjs",
+        "scripts/verify-review-launch.py",
     ):
         target = install / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(SOURCE / relative, target)
         target.chmod(0o644)
 
-    private = install / "queue"
+    # The queue is outside the version-specific code tree.
+    private = install.parent / (install.name + "-queue")
     private.mkdir(mode=0o700)
     os.chown(private, worker_uid, worker_gid)
     database = private / "pending.sqlite3"
@@ -124,6 +182,7 @@ def qualify(install, runtime):
         "reviewerUids": [reviewer.pw_uid],
     }))
     cli = install / "scripts/review-pending.mjs"
+    verifier = install / "scripts/verify-review-launch.py"
 
     fixture = {
         "domain": "SQLite", "title": "Validate fixture recovery", "body": "Synthetic exact body.\r\nLeave pending on denial.",
@@ -149,18 +208,18 @@ def qualify(install, runtime):
         user=worker_uid, group=worker_gid, extra_groups=[], env=BASE_ENV, cwd=install,
     ))
 
-    command = [SUDO, "-n", node, cli]
+    command = [SUDO, "-n", PYTHON, "-I", "-B", verifier]
     rule_dir = Path("/private/etc/sudoers.d")
     assert rule_dir.is_dir(), "The disposable guest must include sudoers.d."
-    rule = rule_dir / ("expertise_c6_test_" + install.name.rsplit(".", 1)[-1])
+    rule = rule_dir / ("expertise_c6_test_" + install.parent.name.rsplit(".", 1)[-1])
     created = False
     try:
         with rule.open("x") as stream:
             created = True
             os.fchmod(stream.fileno(), 0o440)
             stream.write(
-                f"Cmnd_Alias EXPERTISE_C6_TEST = {node} {cli}\n"
-                "Defaults!EXPERTISE_C6_TEST !use_pty\n"
+                f"Cmnd_Alias EXPERTISE_C6_TEST = {PYTHON} -I -B {verifier}\n"
+                "Defaults!EXPERTISE_C6_TEST env_reset, !use_pty\n"
                 f"{reviewer.pw_name} ALL = (root) NOPASSWD: NOSETENV: EXPERTISE_C6_TEST\n"
             )
         subprocess.run(["/usr/sbin/visudo", "-c", "-f", rule], check=True, stdout=subprocess.DEVNULL)
@@ -172,7 +231,9 @@ def qualify(install, runtime):
         assert denied.returncode != 0 and not denied.stdout
         assert terminal_session(command, submitter)[0] != 0
         assert terminal_session([node, cli], submitter)[0] == 2
+        assert terminal_session([SUDO, "-n", node, cli], reviewer)[0] != 0
         assert terminal_session([*command, "--yes"], reviewer)[0] != 0
+        check_unsafe_installation(command, reviewer, node, install, database, worker_uid)
 
         status, display = terminal_session(command, reviewer, self_receipt)
         assert status == 1 and "Start a fresh review" in display and "Synthetic exact body" not in display, display
@@ -208,9 +269,13 @@ def main():
     if vm.returncode or vm.stdout.strip() != b"1":
         parser.error("The sudo test requires a macOS virtual machine.")
     os.umask(0o022)
-    with tempfile.TemporaryDirectory(prefix="expertise-c6-install-", dir="/private/tmp") as directory:
-        qualify(Path(directory), config.node.resolve(strict=True))
-    print("C6 macOS boundary passed: scoped sudo, separate identities, controlling terminal, approve and reject.")
+    with tempfile.TemporaryDirectory(prefix="expertise-c6-install-", dir="/private/var/db") as directory:
+        root = Path(directory)
+        root.chmod(0o755)
+        installation = root / "release"
+        installation.mkdir()
+        qualify(installation, config.node.resolve(strict=True))
+    print("C6 macOS boundary passed: pre-Node refusal, scoped sudo, separate identities, real terminal decisions.")
 
 
 if __name__ == "__main__":
