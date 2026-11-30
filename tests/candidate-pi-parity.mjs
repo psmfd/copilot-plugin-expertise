@@ -7,7 +7,8 @@ import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { acceptCandidates, extractFormB } from "../extensions/expertise/candidate-contract.mjs";
-import { appendix, envelope, escapedMarkerJson, groupingCases, markerCandidate, PI_REVISION, transportCases, validationCases } from "./fixtures/expertise-candidates.mjs";
+import { piCreateHash } from "../extensions/expertise/operator-review.mjs";
+import { appendix, candidate, envelope, escapedMarkerJson, fullCandidate, groupingCases, markerCandidate, PI_REVISION, transportCases, validationCases } from "./fixtures/expertise-candidates.mjs";
 
 const source = resolve(process.argv[2] ?? "../../pi_config");
 const reference = mkdtempSync(join(tmpdir(), "copilot-expertise-pi-"));
@@ -16,6 +17,7 @@ const sources = [
   `${indexer}/candidate-gate.ts`,
   `${indexer}/canonicalize.ts`,
   `${indexer}/collector.ts`,
+  `${indexer}/approval.ts`,
   "agent/extensions/shared/secret-scan.ts",
 ];
 
@@ -60,6 +62,18 @@ try {
   assert.deepEqual(extractFormB(escapedTranscript), { payloads: [piEscaped.rawJson], rejected: [] });
   assert.equal(gate.acceptCandidates(piEscaped.rawJson).accepted[0].body, markerCandidate.body);
 
+  const approval = await import(pathToFileURL(join(reference, indexer, "approval.ts")));
+  const createCases = [
+    candidate, fullCandidate, markerCandidate, { ...fullCandidate, tags: [] },
+    { ...fullCandidate, tags: [...fullCandidate.tags].reverse() },
+    { ...fullCandidate, justification: "Review-only text changed." },
+  ];
+  for (const value of createCases) {
+    assert.equal(piCreateHash(value), approval.computeApprovalHash(approval.approvalFieldsFromCandidate(value)));
+  }
+  assert.notEqual(piCreateHash(createCases[1]), piCreateHash(createCases[4]));
+  assert.equal(piCreateHash(createCases[1]), piCreateHash(createCases[5]));
+
   // C5 will implement grouping. C1 records the pinned Pi outcomes for those fixtures.
   for (const fixture of groupingCases) {
     const { groups, rejected } = collector.coalesceCandidates(fixture.proposals);
@@ -78,7 +92,7 @@ try {
       assert.equal(group.bodyHashesByProposer, undefined, fixture.name);
     }
   }
-  console.log(`Pinned Pi ${PI_REVISION}: ${validationCases.length} validation, ${transportCases.length} transport, 2 marker compatibility checks, and ${groupingCases.length} grouping cases passed.`);
+  console.log(`Pinned Pi ${PI_REVISION}: ${validationCases.length} validation, ${transportCases.length} transport, 2 marker compatibility checks, ${groupingCases.length} grouping cases, and ${createCases.length} create-wire hash cases passed.`);
 } finally {
   rmSync(reference, { recursive: true, force: true });
 }

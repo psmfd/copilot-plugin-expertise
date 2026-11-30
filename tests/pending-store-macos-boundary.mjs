@@ -21,7 +21,7 @@ try {
   chmodSync(root, 0o755);
   mkdirSync(workerDirectory, { mode: 0o700 });
   chownSync(workerDirectory, workerUid, workerUid);
-  for (const file of ["candidate-contract.mjs", "pending-store.mjs", "pending-store-macos-acl.py"]) {
+  for (const file of ["candidate-contract.mjs", "pending-database.mjs", "pending-store.mjs", "pending-store-macos-acl.py"]) {
     const destination = join(root, file);
     copyFileSync(new URL(`../extensions/expertise/${file}`, import.meta.url), destination);
     chmodSync(destination, 0o644);
