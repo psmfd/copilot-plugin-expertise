@@ -1,0 +1,326 @@
+# Local companion service
+
+The companion service is under development. The existing approved-only CLI
+snapshot remains the live pilot. Do not use the new service components for
+live data until the service, protected installation, review path and relevant
+host have been qualified and activation has been approved.
+
+See the [implementation plan and progress tracker](service-implementation-plan.md)
+for milestone status, dependencies, completion evidence and remaining approval
+gates.
+
+Separate local development has produced testable components, not an installed
+service. That implementation and its qualification harness are not delivered
+by the M1 documentation change. The component baseline includes a TLS-pinned
+client and service composition, scoped credentials,
+draft staging, review presentation and publication primitives, and a
+chunk-aware index. A macOS-only offline embedding provider uses the pinned
+Snowflake model through the existing verified runtime and a deny-network
+sandbox. Its dependency bytes and protected installation are not yet
+attested. Its host-tool wrapper is not installed or wired into
+Copilot. It does not yet include authenticated service discovery, a protected
+runtime or review broker, or pilot corpus migration. The internal review and
+publication functions trust their caller and must not be exposed to an
+adapter. TLS pinning is only meaningful when the service key and client trust
+anchor are installed outside the adapter user's control. The older plain
+loopback transport is for synthetic tests only. Tests use synthetic data.
+
+## Intended behavior
+
+Authorized Copilot adapters can search approved expertise across workspaces
+and stage validated candidate drafts. Handoffs and trackers are separate
+collections; an expertise search does not grant access to them. Drafts,
+pending entries and rejected entries do not appear in ordinary search.
+
+Keyword search uses SQLite FTS5. Semantic search uses a verified offline
+embedding pipeline and rebuildable vectors. Hybrid search is the default and
+combines keyword and semantic rankings. A hybrid fallback to keyword must be
+reported; a semantic-only request must fail clearly when semantic search is
+unavailable. The model, tokenizer, dimensions and pipeline version must be
+bound to the index generation so incompatible embeddings cannot be mixed.
+Search results are untrusted advisory content. A host adapter must apply the
+existing bounded hygiene envelope before forwarding them to a model.
+Approved records can be read in bounded pages, separately for the Markdown
+body and the remaining Form B fields as JSON. The content hash binds later
+pages to the same record; a changed record requires the reader to restart.
+Claimed submitter and source fields remain unverified.
+When document vectors are supplied in chunks, semantic ranking uses the best
+chunk score for each record.
+The experimental provider batches documents without truncating them; each
+worker has a 90-second limit. A semantic query that exceeds the model's token
+window is unavailable, rather than silently truncated.
+
+## Authority boundaries
+
+The adapter credential grants only its configured search or draft-staging
+scopes. It is not a reviewer credential. An adapter credential accessible to
+other processes under the same desktop account can be reused by them, so
+adapter and candidate provenance must not be presented as independently
+verified. A staging acknowledgement identifies an untrusted draft; it is not
+the protected pending-store receipt.
+
+The service must own and protect its database and executable separately from
+the desktop account. A separate human review path must show the complete
+record, require a fresh decision for each entry, and bind that decision to the
+record re-read under the transaction. Model-callable paths and adapter
+credentials must not be able to perform that transition. Export and sync are
+separate operations, not a side effect of search, staging or approval.
+
+## Ratified production contract
+
+M1 was ratified on 2026-12-11 and is complete. The accepted
+[ADR-004 contract](../adrs/004-production-service-boundaries.md)
+specifies an installer-protected runtime and
+connection descriptor, a separate non-root service identity, independently
+revocable CLI/VS Code profiles, and a protected operator control path.
+None of these installation or authorization protections is implemented by
+the current component composition. M2-M7 and production activation remain
+unapproved.
+
+The descriptor, not a workspace or endpoint response, establishes the
+loopback endpoint and exact certificate pin. Production native adapters
+must use a current permitted sandbox proxy without direct fallback.
+The ratified initial credential lifecycle is explicitly revocation-based;
+the existing in-memory authorizer does not implement enrollment, expiry
+or revocation. A successful revocation must retire the old authorizer;
+restore must not reactivate old credentials.
+
+OS credential checks and transactional record-digest binding do not alone
+establish protected human review. Authorization Services on macOS and polkit
+on Debian are components to evaluate, not qualified review workflows.
+Trusted presentation and fresh per-entry authorization remain M5/M7
+production gates. No new helper, dependency, hardware requirement or host
+permission is adopted by documenting these candidates.
+
+## Platform gates
+
+The protected service identity, installation and review path require
+qualification on macOS and Debian. For Windows, a user who controls a WSL
+distribution can launch it as Linux root, so a store protected from that user
+needs a boundary outside that distribution. A Windows service and WSL bridge
+are candidates, not qualified implementations. Local administrators remain
+outside the protection claim.
+
+Windows/WSL implementation and qualification are tracked separately in
+[issue #9](https://github.com/psmfd/copilot-plugin-expertise/issues/9).
+
+VS Code's policy may disable third-party language-model tools. A running
+service does not override that policy or prove a Chat adapter works. Qualify
+the actual host, policy, sandbox and process placement before enabling it.
+
+The existing Pi-compatible Form B validator is reused for draft intake. The
+service additionally rejects empty titles or bodies and NUL or malformed
+Unicode in indexable title, body, or source fields, before accepting a draft.
+The proposed service review workflow is not Pi's TUI approval mechanism.
+Reconciliation is tracked in [issue #8](https://github.com/psmfd/copilot-plugin-expertise/issues/8).
+
+## Sandboxed transport qualification
+
+The following records describe prior local development runs. Referenced
+service/probe paths are not supplied by this M1 documentation delivery.
+
+The pinned client accepts an explicit `proxyUrl` for a host-supplied local
+HTTP proxy. It uses CONNECT only to the configured `127.0.0.1` service port,
+then verifies end-to-end TLS, the `localhost` certificate name and the exact
+provisioned leaf certificate before sending a scoped credential. It does not
+send that credential in the CONNECT headers, follow redirects, or fall back
+to a direct connection. With no proxy configured, existing direct mode is
+unchanged except that a single 15-second deadline now bounds the whole
+request, rather than only socket inactivity. Request and response size bounds
+remain in force.
+
+Only literal loopback HTTP proxy URLs with an explicit non-default port and
+without URL credentials, path suffixes, query or fragment are accepted.
+Proxy selection is explicit; the qualification probe can select the host's
+`HTTPS_PROXY` or `HTTP_PROXY` variable, including lower-case variants. It
+does not interpret `NO_PROXY` as permission to bypass the required tunnel.
+Only allowlisted transport error codes accompany generic failures. A proxy
+refusal can additionally carry its numeric HTTP status in the range 100-599.
+The synthetic probe prints that as `PROXY_CONNECT_HTTP_STATUS:<status>`;
+proxy reason phrases, headers and bodies are never surfaced. Tool responses
+continue to hide transport diagnostics.
+
+Use `tests/service-proxy-qualification.mjs` only with synthetic fixtures.
+Its `serve` command creates a new private fixture directory, an in-memory
+database, disposable certificates and scoped synthetic credentials. Only the
+`workspace/` subdirectory is intended for the agent workspace; signing keys
+remain in the sibling `private/` directory. This fixture layout is not a
+production protected installation.
+
+The `probe` command stops at the first failed condition and prints only
+fixed result markers and safe error codes. A complete pass requires approved
+search, Form B staging, pending-record exclusion, insufficient-scope and
+unknown-credential rejection, unavailable review/publication operations,
+rejected approval fields, a wrong leaf pin under the same test CA, and
+continued denial of a direct loopback connection. It also requires an explicit
+proxy HTTP 403 for `qualification-denied.invalid:443`, and `EPERM` or `EACCES`
+when reading and opening for write the generated synthetic files
+`canaries/denied-read.txt` and `canaries/denied-write.txt`. The operator must
+verify that both files exist and are accessible outside the tested sandbox,
+then explicitly deny them inside it. Missing files, socket failures and
+timeouts do not count as policy enforcement. The direct connection's bounded
+result is printed before its assertion. The client unit tests
+additionally cover proxy refusal without direct fallback, a substituted TLS
+endpoint without credential disclosure, and stalled CONNECT/TLS/response
+phases.
+
+| Environment | Status |
+| --- | --- |
+| Local synthetic CONNECT proxy | Client search, staging, scope, same-CA pinning and deadline tests pass |
+| Copilot CLI sandbox proxy | Full synthetic probe passed in the tested macOS configuration, with independently verified generated sandbox policy and manual exact-path approval |
+| VS Code sandbox proxy | Full synthetic probe passed in the tested macOS configuration, with independently verified host rules and denied-file controls |
+| Native service tools | Not wired; tested macOS transport prerequisite passed, opt-in integration remains pending |
+| Production activation | Disabled; protected installation, discovery and review gates remain |
+
+Inspect the effective policy in each actual host before and after the probe.
+Sandboxing must stay on and MCP must stay disabled. Additional host access
+grants require explicit approval; a host/domain allowlist is not a per-port
+boundary. A stale proxy URL returning `ECONNREFUSED` is not a policy verdict.
+If the proxy refuses the target or substitutes a certificate, stop rather
+than bypassing the sandbox, changing trust or dropping pinning.
+
+The first VS Code attempt offered outside-sandbox approval and was canceled.
+A fresh synthetic retry explicitly disabled unsandboxed commands and returned
+`SYNTHETIC_PROXY_QUALIFICATION_FAILED:PROXY_REFUSED`. A subsequent approved
+one-shot diagnostic, also sandboxed with bypass disabled, confirmed
+`PROXY_CONNECT_HTTP_STATUS:403` and the same failure marker with exit code 1.
+The proxy refused CONNECT before end-to-end TLS or service authentication.
+
+That pre-probe effective policy reported outbound networking allowed,
+local networking blocked and sandbox bypass disabled. This is consistent
+with the refusal; no proxy response text was collected. VS Code documents
+`chat.agent.sandbox.network.allowLocalNetwork` for services on the execution
+machine or private network, not as a service-port-specific grant.
+Domain restrictions do not establish per-port isolation.
+See the [VS Code network configuration reference](https://code.visualstudio.com/docs/agents/run/agent-sandboxing#_configure-network-access).
+
+The user then explicitly approved one diagnostic experiment with temporary
+scratch-workspace `allowLocalNetwork: true` and
+`allowedDomains: ["127.0.0.1"]`, acknowledging that local access is broader
+than the fixture port. A fresh session's effective policy confirmed local
+networking allowed and sandbox bypass disabled, while the UI confirmed the
+sandbox remained on. The report did not enumerate the domain list, so its
+enforcement is not independently qualified by this experiment.
+
+Subsequent inspection established that the installed VS Code build registers
+`chat.agent.sandbox.network.allowedDomains` with application scope (User
+settings only), so that workspace value was not applicable. The CLI's sandbox
+guide documents proxy-only loopback on macOS when effective host rules apply.
+The original direct-denial check is therefore retained, not waived. Full
+qualification must verify the host allowlist at a supported scope.
+
+The one-shot probe printed `APPROVED_SEARCH_PASS`,
+`FORM_B_STAGE_AND_PENDING_ISOLATION_PASS`, `UNAUTHORIZED_OPERATIONS_PASS`
+and `TLS_PIN_PASS`, then `SYNTHETIC_PROXY_QUALIFICATION_FAILED:OTHER`.
+In this unchanged probe, the next operation after `TLS_PIN_PASS` is the
+direct-loopback-denial assertion. That control failed; its exact connection
+outcome was not retained. No full qualification pass is claimed, and the
+control has not been removed or relaxed. A future qualification design must
+explicitly distinguish approved service access from genuinely denied
+operations rather than silently treating this result as sufficient.
+
+After both experiments, the temporary grants and overrides were removed,
+the scratch settings restored to `{}`, and the synthetic services stopped.
+The refreshed effective policy confirmed local networking blocked again and
+the temporary fixture paths absent from the grants. The User sandbox-on
+default remains unchanged. No native-tool wiring or activation followed.
+An earlier direct TCP control returned `EPERM`; local tests and partial host
+results do not override either host's policy.
+
+See [ADR-003](../adrs/003-verified-host-qualification.md), which supersedes
+[ADR-002](../adrs/002-sandbox-compatible-service-transport.md).
+
+### Full qualification attempt
+
+The subsequent approved VS Code run used Node 24, a fresh synthetic fixture
+and an application-scoped User allowlist containing `127.0.0.1`. The scratch
+workspace allowed local networking, disabled sandbox bypass, granted only
+the approved hook/runtime and fixture reads, and explicitly denied the two
+canary files. Both canaries were independently verified as existing,
+mode-0600 files accessible to the ordinary user before the sandboxed run.
+The synthetic TLS service's readiness was also verified outside the sandbox.
+
+The pre-run effective policy enumerated the fixture reads, denied canaries,
+loopback hosts and proxy-only loopback routing, with raw TCP blocked and
+bypass disabled. The UI showed sandboxing enabled. The actual host's shell
+tool record, not only Chat's summary, contained this complete output with
+exit code 0:
+
+```text
+APPROVED_SEARCH_PASS
+FORM_B_STAGE_AND_PENDING_ISOLATION_PASS
+UNAUTHORIZED_OPERATIONS_PASS
+TLS_PIN_PASS
+UNLISTED_PROXY_HOST_DENIAL_PASS
+SANDBOX_FILE_READ_DENIAL_PASS
+SANDBOX_FILE_WRITE_DENIAL_PASS
+DIRECT_SERVICE_CONNECTION_RESULT:EPERM
+DIRECT_NETWORK_DENIAL_PASS
+SYNTHETIC_PROXY_QUALIFICATION_PASS
+```
+
+The User allowlist was restored to its prior absent value and the scratch
+settings restored to `{}`. A refreshed effective policy confirmed local
+networking blocked again and the temporary fixture grants absent. The
+User sandbox-on default stayed on. The fixture service was stopped.
+This qualifies only the tested synthetic macOS VS Code transport, not native
+tool registration, a protected installation or other platforms.
+
+CLI attempts used fresh disposable `COPILOT_HOME` profiles without copying
+credentials or changing the normal CLI profile. The host confirmed its
+organization's MCP prohibition. The first attempt incorrectly used `shell`
+as the tool-availability name; this build exposes `bash`, while `shell(...)`
+is the permission-rule kind. Its event record confirmed zero shell calls.
+
+A separately approved corrected attempt exposed only `bash`, explicitly
+enabled sandboxing, disabled bypass and retained the same host/canary rules.
+The CLI refused the absolute Node executable's separate path-approval
+request because no interactive response was available. No probe code
+executed. The CLI process nevertheless exited 0, demonstrating why a host
+process's exit status cannot substitute for the probe's output and tool
+record. No allow-all or broader-directory grant was applied.
+
+The user approved one interactive attempt with a one-time exact executable
+approval. The desktop tool refused access to the terminal application before
+that attempt could start; this was not bypassed through another UI route.
+All unused CLI fixture services were stopped. At that point CLI qualification
+remained blocked on completing that explicit approval and obtaining the full
+probe plus independent effective-policy evidence. Neither failed launch was
+a transport or authentication failure, and the VS Code pass did not qualify
+CLI by inference.
+
+### User-operated CLI qualification
+
+The user subsequently launched an independent interactive CLI against a fresh
+synthetic fixture and isolated `COPILOT_HOME`. The same canary accessibility
+and TLS-readiness checks passed outside the sandbox before handoff. The
+operator confirmed launching with `--disable-builtin-mcps`; the recorded
+model tool baseline contained only `bash`.
+
+The actual CLI 1.0.124 session record contains one shell execution, with
+human responses approving its two manual permission requests. The fixture
+probe and client were verified byte-for-byte against the checkout. The raw
+tool result contains every marker listed above, including
+`DIRECT_SERVICE_CONNECTION_RESULT:EPERM` and the terminal pass marker, with
+exit code 0.
+
+The host's generated command policy independently records default-denied
+direct egress, denied host-loopback ingress, a local HTTP network proxy and
+both explicitly denied canary paths. The isolated settings kept sandboxing
+enabled and bypass disabled. This qualifies the tested synthetic macOS CLI
+transport separately from VS Code.
+
+The CLI startup log also contains two `github-mcp-server` warnings reporting
+host-policy denial of its destination, despite the operator-confirmed disable
+flag. No MCP tools were exposed or invoked. Retain these warnings as host
+diagnostics: this result does not attest that all internal MCP startup work
+was skipped, and it does not authorize MCP integration.
+
+After verification the synthetic service was stopped, its temporary path
+grants removed from the disposable profile, and that profile's outbound and
+local networking disabled. Its sandbox stays enabled with bypass disabled.
+Normal CLI settings and the restored VS Code settings were not changed.
+Both tested hosts have now passed the synthetic transport prerequisite.
+Opt-in native-tool wiring and its own host qualification remain subsequent
+work; production still requires the protected installation, authenticated
+discovery and independent review gates.

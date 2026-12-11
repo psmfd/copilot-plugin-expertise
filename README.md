@@ -18,3 +18,11 @@ under a trusted path. On macOS the reader starts its own OS sandbox.
 See `setup.sh --help` for the synthetic prototype setup. The publisher is an
 operator tool. Use a disposable environment for tests that require multiple
 OS identities. VS Code Chat compatibility is deferred.
+
+## Companion service planning
+
+The [M1 production-boundary contract](adrs/004-production-service-boundaries.md)
+is ratified. See the [service design](docs/companion-service.md) and
+[implementation plan and progress tracker](docs/service-implementation-plan.md)
+for the development baseline and remaining approval gates. These documents do
+not install or activate the service; the existing pilot remains unchanged.
