@@ -9,6 +9,8 @@ activation are authorized by this M1 approval.
 
 The user separately authorized committing, pushing and publishing the M1
 documentation PR on 2026-12-11. That publication does not approve M2-M7.
+Review change: [M1 PR #11](https://github.com/psmfd/copilot-plugin-expertise/pull/11),
+targeting `dev` from `docs/service-production-contract`.
 
 This is the repository's progress record for the proposed implementation.
 Keep milestone status, evidence and outstanding work here rather than relying
@@ -75,7 +77,7 @@ passed: implementation approval is still required.
 
 | ID | Milestone | Status | Prerequisites | Completion evidence |
 | --- | --- | --- | --- | --- |
-| M1 | Track scope and ratify production boundaries | Done | M1 execution and contract ratification approved | [#9 filed](https://github.com/psmfd/copilot-plugin-expertise/issues/9); [ADR-004 Accepted](../adrs/004-production-service-boundaries.md); user ratified 2026-12-11 |
+| M1 | Track scope and ratify production boundaries | Done | M1 execution and contract ratification approved | [#9 filed](https://github.com/psmfd/copilot-plugin-expertise/issues/9); [ADR-004 Accepted](../adrs/004-production-service-boundaries.md); user ratified 2026-12-11; [review PR #11](https://github.com/psmfd/copilot-plugin-expertise/pull/11) |
 | M2 | Wire opt-in native tools against synthetic data | Pending approval | M1; completed synthetic transport baseline | Not delivered |
 | M3 | Implement protected runtime and installation | Pending approval | M1 | Not delivered |
 | M4 | Implement enrollment, discovery and rotation | Pending approval | M3 | Not delivered |
@@ -328,6 +330,7 @@ make private workstation artifacts the only evidence for a Done milestone.
 | 2026-12-11 | User ratified M1; ADR-004 accepted and M1 marked Done | M2-M7 remain unapproved; review and platform qualification remain production gates |
 | 2026-12-11 | M1 documentation publication authorized; missing repository PR template tracked separately before publication edits | Issue #10; isolated docs branch excludes unfinished service code and workflow changes |
 | 2026-12-11 | Prepared the isolated M1 review change with supporting ADRs and README navigation | Eight Markdown-only files; 16 local links/anchors, ADR structure/status and milestone approval boundaries verified |
+| 2026-12-11 | Committed and pushed M1 documentation; published the non-draft review PR against `dev` | [PR #11](https://github.com/psmfd/copilot-plugin-expertise/pull/11); unfinished service code and workflow changes remain outside the PR; not merged |
 
 ### M1 authorization advisory
 
