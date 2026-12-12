@@ -188,7 +188,7 @@ now reports the model mismatch and preserves keyword results. In an isolated
 copy, forcing disk-backed staging to return unavailable passed the old
 [reopen test](../tests/service-draft-store.test.mjs) and failed the new one.
 The [port policy test](../tests/service-adapter-client.test.mjs) passed without
-changing proxy behavior. Phases 2–4 remain open.
+changing proxy behavior. Phases 2–4 remained open at that point.
 
 | Thread | Status | Change and acceptance test |
 | --- | --- | --- |
@@ -212,10 +212,20 @@ address families, rejecting omitted ports, 80 and 0 and accepting 8080.
 | Thread | Status | Change and acceptance test |
 | --- | --- | --- |
 | [2. Escaped output](https://github.com/psmfd/copilot-plugin-expertise/pull/12#discussion_r4896148409) and A4 | Verified | Budget escaped UTF-8 JSON within the native 24,000-byte limit and retain the service limit. Keep escaping, return ranked hits that fit and report truncation. Cover code-heavy and multibyte records. |
-| [5. Embedding deadline](https://github.com/psmfd/copilot-plugin-expertise/pull/12#discussion_r4896148416) | Open | Cancel timed-out work at the provider boundary. Release the slot only after termination or cancellation acknowledgement. Verify bounded fallback, semantic refusal, later recovery and no overlap. |
+| [5. Embedding deadline](https://github.com/psmfd/copilot-plugin-expertise/pull/12#discussion_r4896148416) | Verified | Cancel timed-out work at the provider boundary. Release the slot only after termination or cancellation acknowledgement. Verify bounded fallback, semantic refusal, later recovery and no overlap. |
 | [9. Search memory](https://github.com/psmfd/copilot-plugin-expertise/pull/12#discussion_r4896148440) | Verified | Rank IDs and scores before fetching winning text in the same SQLite read transaction. Compare keyword, semantic, best-chunk and fused rankings, tie ordering and memory on a broad synthetic query. |
 
-**Advisory budgets, 2026-12-11.** Finding 2 and A4 share one encoder.
+**Embedding recovery, 2026-12-11.** Node 24 passed 144 tests.
+[Controller tests](../tests/service-embedding-execution.test.mjs) cover
+deadline bounds, cancellation, late settlement and exclusive slot ownership.
+[Gateway tests](../tests/service-expertise-search.test.mjs) verify hybrid
+fallback, semantic refusal, recovery and ongoing keyword availability.
+A real 40 ms deadline cancelled a cooperative synthetic query and a second
+query succeeded. The [provider contract](companion-service.md#embedding-execution)
+requires asynchronous work and settlement after cleanup. M6 retains worker
+termination and isolation.
+
+**Advisory budgets, 2026-12-11 ([1f9323a](https://github.com/psmfd/copilot-plugin-expertise/commit/1f9323a82e67bbb7d44fbdb36471f1d054a9b727)).** Finding 2 and A4 share one encoder.
 The six-hit code-heavy regression returned four complete ranked hits and
 a truncation notice through the pinned proxy. Tests cover the exact native
 boundary, notice overhead, fallback metadata, multibyte content and
@@ -452,7 +462,8 @@ make private workstation artifacts the only evidence for a Done milestone.
 | 2026-12-11 | Completed M2 regression checks | Sandboxed CLI 1.0.125 registered only `expertise_search` for M1, M2 default mode and a disposable snapshot package. M1 and M2 returned the same setup refusal with the existing prototype denied. The snapshot reader rejected the non-operator-owned package. The publisher and snapshot sources match M1. VS Code cached all 23 default package files unchanged. Temporary grants restored. |
 | 2026-12-11 | Verified M2 for review against `dev` | Node 24 `node --test tests/*.test.mjs` passed 126 tests with a trusted Python interpreter. Includes [entry selection](../tests/service-entry.test.mjs), [transport](../tests/service-adapter-client.test.mjs), [native handlers](../tests/service-native-integration.test.mjs) and [synthetic search](../tests/search.test.mjs). |
 | 2026-12-11 | Approved the [PR #12 remediation plan](#pr-12-remediation-plan) | Hold merge. Resolved finding 4 with the documented proxy contract and eight constructor checks. Nine inline threads and three distinct architecture fixes remain open. |
-| 2026-12-11 | Verified [Phase 1](#1-validation-and-persistence) on Node 24 | Six accepted findings fixed and the disputed proxy policy covered. All 132 tests passed. Phases 2–4 remain open. |
+| 2026-12-11 | Verified [Phase 1](#1-validation-and-persistence) on Node 24 | Six accepted findings fixed and the disputed proxy policy covered. All 132 tests passed. Phases 2–4 remained open at that point. |
+| 2026-12-11 | Verified [Phase 2](#2-bounded-search-and-provider-recovery) | Ranked retrieval, escaped output including A4 and provider cancellation passed. See [PR #12 commits](https://github.com/psmfd/copilot-plugin-expertise/pull/12/commits) and the linked threads for evidence. Phases 3 and 4 remain open. |
 
 The CLI regression checks compared registration and refusal behavior.
 Positive fixture retrieval was tested by the synthetic search suite. The

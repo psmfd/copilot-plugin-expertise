@@ -43,9 +43,31 @@ pages to the same record; a changed record requires the reader to restart.
 Claimed submitter and source fields remain unverified.
 When document vectors are supplied in chunks, semantic ranking uses the best
 chunk score for each record.
-The experimental provider batches documents without truncating them; each
-worker has a 90-second limit. A semantic query that exceeds the model's token
-window is unavailable, rather than silently truncated.
+
+### Embedding execution
+
+A configured query provider receives `embedQuery(query, { signal })`. It
+must keep the event loop responsive, honor cancellation and settle its
+promise only once the underlying work has stopped. Each search instance
+admits one operation at a time. Keyword requests never need this slot.
+
+The service owner can set `embeddingPolicy` when composing the service.
+The default `timeoutMs` is 10,000 and `cancellationGraceMs` is 1,000.
+Their sum cannot exceed 11,000 ms. The client has an independent deadline
+of up to 15,000 ms covering transport and processing. A shorter client
+deadline may expire first. Neither timing option is an adapter input.
+
+At the deadline the controller signals cancellation and discards late
+vectors. After the grace period the caller gets the usual hybrid fallback
+or semantic-only refusal even if the provider has not settled. No new
+embedding starts while the previous operation remains outstanding.
+A provider that never settles stays unavailable. The controller cannot
+terminate a blocking process or interrupt synchronous work. Enforcing
+worker termination and verifying actual inference remain M6 work.
+
+The separate experimental document provider batches without truncation
+and has a 90-second worker limit. Queries exceeding a model's token
+window must report semantic unavailability.
 
 ## Authority boundaries
 

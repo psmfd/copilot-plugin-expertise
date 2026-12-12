@@ -161,3 +161,50 @@ test("truncation notice fits even when it displaces the last otherwise fitting h
   assert.deepEqual(reduced.notices, ["results_truncated"]);
   assert.ok(size(reduced) <= 24_000);
 });
+
+test("a stalled provider receives cancellation and recovers after acknowledgement", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let calls = 0;
+  let cancelled = false;
+  const { gateway, credential } = fixture(t, {
+    model,
+    embedQuery(query, { signal } = {}) {
+      if (++calls > 1) return [1, 0];
+      return new Promise((resolve, reject) => {
+        signal?.addEventListener("abort", () => {
+          cancelled = true;
+          reject(new Error("private cancellation detail"));
+        }, { once: true });
+      });
+    },
+  });
+  const search = (mode) => gateway.handle({ credential, operation: "search", body: bytes({ query: "SQLite", mode }) });
+  const pending = search("hybrid");
+  t.mock.timers.tick(10_000);
+  assert.ok(cancelled);
+  const result = await pending;
+  assert.equal(result.mode, "keyword");
+  assert.ok(result.notices.includes("semantic_provider_unavailable"));
+  assert.equal(result.results[0].id, "safe");
+  assert.ok(!JSON.stringify(result).includes("private cancellation detail"));
+  assert.equal((await search("semantic")).mode, "semantic");
+  assert.equal(calls, 2);
+});
+
+test("unconfirmed cancellation preserves keyword service and refuses semantic work", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let calls = 0;
+  const { gateway, credential } = fixture(t, {
+    model,
+    embedQuery() { calls++; return new Promise(() => {}); },
+  });
+  const search = (mode) => gateway.handle({ credential, operation: "search", body: bytes({ query: "SQLite", mode }) });
+  const pending = search("semantic");
+  t.mock.timers.tick(10_000);
+  t.mock.timers.tick(1_000);
+  assert.deepEqual(await pending, { status: "semantic-unavailable" });
+  assert.equal((await search("keyword")).results[0].id, "safe");
+  assert.equal((await search("hybrid")).mode, "keyword");
+  assert.deepEqual(await search("semantic"), { status: "semantic-unavailable" });
+  assert.equal(calls, 1);
+});

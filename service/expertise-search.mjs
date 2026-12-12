@@ -1,3 +1,4 @@
+import { createEmbeddingExecution } from "./embedding-execution.mjs";
 import { encodeAdvisory } from "./advisory-output.mjs";
 
 function publicResults(result) {
@@ -30,29 +31,24 @@ function publicResults(result) {
 }
 
 // The embedding provider is trusted service configuration, never request input.
-export function createExpertiseSearch(index, provider = null) {
+export function createExpertiseSearch(index, provider = null, executionPolicy) {
   if (typeof index?.search !== "function" ||
       (provider !== null && (typeof provider.model?.id !== "string" ||
         typeof provider.model?.tokenizer !== "string" || typeof provider.model?.pipeline !== "string" ||
         typeof provider.embedQuery !== "function"))) {
     throw new Error("Invalid expertise search configuration.");
   }
-  let embeddingInProgress = false;
+  const embed = provider && createEmbeddingExecution(provider, executionPolicy);
   return async (request) => {
     if (request.mode === "keyword") return publicResults(index.search(request));
     let vector;
     let providerFailed = false;
-    if (provider && !embeddingInProgress) {
-      embeddingInProgress = true;
+    if (embed) {
       try {
-        vector = await provider.embedQuery(request.query);
+        vector = await embed(request.query);
       } catch {
         providerFailed = true;
-      } finally {
-        embeddingInProgress = false;
       }
-    } else if (provider) {
-      providerFailed = true;
     }
 
     const indexedRequest = vector === undefined ? request :
