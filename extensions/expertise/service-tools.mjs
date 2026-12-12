@@ -70,7 +70,7 @@ export function createServiceTools(client) {
         const result = await client.invoke("stage", payload);
         if (result?.status === "invalid-request") return failed("Draft rejected. Check the Form B fields.");
         if (result?.status === "conflict") return failed("Draft key was already used for different content.");
-        if (result?.status === "capacity-exceeded") return failed("Draft queue is full; contact an operator.");
+        if (result?.status === "capacity-exceeded") return failed("Draft capacity reached. Contact an operator.");
         if (result?.status !== "staged" || typeof result.draftId !== "string" || !uuid.test(result.draftId)) {
           return failed(`Draft outcome is unknown. To retry, reuse key ${payload.idempotencyKey} with the identical candidate.`);
         }

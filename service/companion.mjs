@@ -7,10 +7,15 @@ import { createSearchIndex } from "./search-index.mjs";
 
 // All inputs are supplied by the protected service launcher, never by an
 // adapter. This composition does not itself establish a protected launcher.
-export function createCompanionService({ db, credentialRecords, tls, embeddingProvider = null, embeddingPolicy }) {
+export function createCompanionService({
+  db, credentialRecords, tls, embeddingProvider = null, embeddingPolicy, draftPolicy,
+}) {
   if (!tls || !tls.cert || !tls.key) throw new Error("Protected TLS identity required.");
   const authorizer = createAdapterAuthorizer(credentialRecords);
-  const drafts = createDraftStore(db);
+  if (draftPolicy?.maxDrafts === 1 && credentialRecords.filter((record) => record.scopes.includes("expertise:stage")).length > 1) {
+    throw new Error("Shared draft capacity requires at least two slots.");
+  }
+  const drafts = createDraftStore(db, draftPolicy);
   const index = createSearchIndex(db);
   const gateway = createAdapterGateway({
     authorizer, drafts, search: createExpertiseSearch(index, embeddingProvider, embeddingPolicy),

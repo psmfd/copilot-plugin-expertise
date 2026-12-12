@@ -69,6 +69,21 @@ The separate experimental document provider batches without truncation
 and has a 90-second worker limit. Queries exceeding a model's token
 window must report semantic unavailability.
 
+### Draft admission
+
+The service owner sets `draftPolicy.maxDrafts` (default 1,000) and
+`maxDraftsPerAdapter` (default half the global limit, rounded up).
+The adapter limit must leave at least one shared slot for another writer.
+A one-slot queue is only supported for a single writer. Each authenticated
+credential ID has its own count. Multiple credentials can collectively fill
+the queue. The cap does not guarantee capacity for every writer.
+
+The store checks the retry receipt and both limits in one immediate SQLite
+transaction. Matching retries keep their original receipt at capacity.
+New drafts over either limit receive `capacity-exceeded`. Search and read
+remain available. Changing a limit never deletes drafts. Credential rotation,
+retention and operator recovery remain separate lifecycle concerns.
+
 ## Authority boundaries
 
 The adapter credential grants only its configured search or draft-staging

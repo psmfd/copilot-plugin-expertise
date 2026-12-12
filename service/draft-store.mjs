@@ -31,8 +31,12 @@ function parseRequest(bytes) {
 }
 
 // The caller must independently authenticate the adapter and protect the database.
-export function createDraftStore(db, { maxDrafts = 1000 } = {}) {
-  if (!Number.isSafeInteger(maxDrafts) || maxDrafts < 1 || maxDrafts > 100_000) {
+export function createDraftStore(db, {
+  maxDrafts = 1000, maxDraftsPerAdapter = Math.ceil(maxDrafts / 2),
+} = {}) {
+  if (!Number.isSafeInteger(maxDrafts) || maxDrafts < 1 || maxDrafts > 100_000 ||
+      !Number.isSafeInteger(maxDraftsPerAdapter) || maxDraftsPerAdapter < 1 ||
+      maxDraftsPerAdapter > Math.max(1, maxDrafts - 1)) {
     throw new Error("Invalid draft capacity.");
   }
   db.exec(`
@@ -43,12 +47,14 @@ export function createDraftStore(db, { maxDrafts = 1000 } = {}) {
       adapter_id TEXT NOT NULL,
       candidate_json TEXT NOT NULL,
       staged_at TEXT NOT NULL
-    ) STRICT
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS expertise_drafts_adapter ON expertise_drafts(adapter_id);
   `);
   const previous = db.prepare(`
     SELECT draft_id, request_sha256, adapter_id FROM expertise_drafts WHERE idempotency_key = ?
   `);
   const count = db.prepare("SELECT COUNT(*) AS count FROM expertise_drafts");
+  const adapterCount = db.prepare("SELECT COUNT(*) AS count FROM expertise_drafts WHERE adapter_id = ?");
   const insert = db.prepare(`
     INSERT INTO expertise_drafts
       (idempotency_key, draft_id, request_sha256, adapter_id, candidate_json, staged_at)
@@ -76,7 +82,7 @@ export function createDraftStore(db, { maxDrafts = 1000 } = {}) {
           }
           return { status: "staged", draftId: prior.draft_id };
         }
-        if (count.get().count >= maxDrafts) {
+        if (count.get().count >= maxDrafts || adapterCount.get(adapter.id).count >= maxDraftsPerAdapter) {
           db.exec("ROLLBACK");
           began = false;
           return { status: "capacity-exceeded" };

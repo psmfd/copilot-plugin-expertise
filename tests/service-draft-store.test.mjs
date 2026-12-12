@@ -90,3 +90,33 @@ test("retains staged receipts across database reopen", (t) => {
     db.close();
   }
 });
+
+test("per-adapter admission leaves other writers room and preserves retries at both limits", (t) => {
+  const { db, store } = fixture(t, { maxDrafts: 3, maxDraftsPerAdapter: 2 });
+  const third = request({ idempotencyKey: "00000000-0000-4000-8000-000000000005" });
+  const fourth = request({ idempotencyKey: "00000000-0000-4000-8000-000000000006" });
+  const first = store.stage(request(), adapter);
+  assert.equal(first.status, "staged");
+  assert.equal(store.stage(request({ idempotencyKey: otherKey }), adapter).status, "staged");
+  const reopened = createDraftStore(db, { maxDrafts: 3, maxDraftsPerAdapter: 2 });
+  assert.equal(reopened.stage(third, adapter).status, "capacity-exceeded");
+  assert.deepEqual(reopened.stage(request(), adapter), first);
+  const second = store.stage(third, otherAdapter);
+  assert.equal(second.status, "staged");
+  assert.equal(store.stage(fourth, otherAdapter).status, "capacity-exceeded");
+  assert.deepEqual(store.stage(third, otherAdapter), second);
+  assert.deepEqual(store.stage(request(), adapter), first);
+  assert.equal(store.stage(request(), otherAdapter).status, "conflict");
+  assert.equal(db.prepare("SELECT count(*) AS n FROM expertise_drafts").get().n, 3);
+});
+
+test("draft policy rejects invalid limits and defaults to half the shared capacity", (t) => {
+  const { db, store } = fixture(t, { maxDrafts: 4 });
+  for (const maxDraftsPerAdapter of [0, -1, 1.5, NaN, 4, 5, "1", null]) {
+    assert.throws(() => createDraftStore(db, { maxDrafts: 4, maxDraftsPerAdapter }), /capacity/);
+  }
+  for (const idempotencyKey of [key, otherKey]) {
+    assert.equal(store.stage(request({ idempotencyKey }), adapter).status, "staged");
+  }
+  assert.equal(store.stage(request({ idempotencyKey: otherAdapter.id }), adapter).status, "capacity-exceeded");
+});

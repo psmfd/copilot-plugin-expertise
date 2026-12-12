@@ -39,7 +39,13 @@ test("registered handlers use pinned proxy transport and isolate staged drafts",
   }))], null);
   const writer = createAdapterCredential(["expertise:search", "expertise:stage"]);
   const reader = createAdapterCredential(["expertise:search"]);
-  const service = createCompanionService({ db, tls, credentialRecords: [writer.record, reader.record] });
+  const otherWriter = createAdapterCredential(["expertise:stage"]);
+  const credentialRecords = [writer.record, reader.record, otherWriter.record];
+  assert.throws(() => createCompanionService({ db, tls, credentialRecords, draftPolicy: { maxDrafts: 1 } }),
+    /Shared draft capacity/);
+  const service = createCompanionService({
+    db, tls, credentialRecords, draftPolicy: { maxDrafts: 3, maxDraftsPerAdapter: 1 },
+  });
   const port = await service.listen();
   t.after(() => service.close());
   const proxy = createServer();
@@ -83,6 +89,14 @@ test("registered handlers use pinned proxy transport and isolate staged drafts",
   const first = await call("expertise_stage_draft", { candidate: draft });
   const key = /retry key ([a-f0-9-]{36})/.exec(first)?.[1];
   assert.ok(key);
+  assert.equal(await call("expertise_stage_draft", { candidate: draft, idempotencyKey: key }), first);
+  const overLimit = await call("expertise_stage_draft", { candidate: draft });
+  assert.equal(overLimit.resultType, "failure");
+  assert.match(overLimit.textResultForLlm, /capacity reached/);
+  const otherResult = await client(otherWriter.credential).invoke("stage", {
+    candidate: draft, idempotencyKey: "00000000-0000-4000-8000-000000000009",
+  });
+  assert.equal(otherResult.status, "staged");
   assert.equal(await call("expertise_stage_draft", { candidate: draft, idempotencyKey: key }), first);
   const results = await call("expertise_search", { query: "quartzharbor", mode: "keyword" });
   assert.doesNotMatch(results, /quartzharbor/);
