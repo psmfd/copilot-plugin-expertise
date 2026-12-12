@@ -346,3 +346,12 @@ test("keyword query preserves private-use characters indexed by unicode61", (t) 
   index.replaceGeneration([record("private", "\uE000", "body")], null);
   assert.deepEqual(ids(index.search({ query: "\uE000", mode: "keyword" })), ["private"]);
 });
+
+test("underscores and spaces separate literal OR terms equally", (t) => {
+  const { db, index } = fixture();
+  t.after(() => db.close());
+  index.replaceGeneration([record("sqlite", "SQLite snapshots", "body")], null);
+  const search = (query) => ids(index.search({ query, mode: "keyword" }));
+  assert.deepEqual(search("SQLite backup"), ["sqlite"]);
+  assert.deepEqual(search("SQLite_backup"), search("SQLite backup"));
+});

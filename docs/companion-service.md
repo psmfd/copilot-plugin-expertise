@@ -190,8 +190,8 @@ remain in the sibling `private/` directory. This fixture layout is not a
 production protected installation.
 
 The `probe` command stops at the first failed condition and prints only
-fixed result markers and safe error codes. A complete pass requires approved
-search, Form B staging, pending-record exclusion, insufficient-scope and
+fixed result markers and safe error codes. A probe pass requires approved
+search, disposable Form B staging, insufficient-scope and
 unknown-credential rejection, unavailable review/publication operations,
 rejected approval fields, a wrong leaf pin under the same test CA, and
 continued denial of a direct loopback connection. It also requires an explicit
@@ -205,6 +205,14 @@ result is printed before its assertion. The client unit tests
 additionally cover proxy refusal without direct fallback, a substituted TLS
 endpoint without credential disclosure, and stalled CONNECT/TLS/response
 phases.
+
+A standalone `SYNTHETIC_PROXY_QUALIFICATION_PASS` covers only these
+probe checks. Pending exclusion remains unverified until you stage an
+ordinary synthetic draft on the same service, retry it with its key,
+search for its unique title and read its draft ID while the row exists.
+Record the matching receipt, empty results and not-found refusal separately
+as in [native qualification](#native-synthetic-qualification). If the host
+cannot perform those steps, report partial qualification.
 
 | Environment | Status |
 | --- | --- |

@@ -224,7 +224,7 @@ export function createSearchIndex(db) {
     if ([...query].length > 2000 || /[\p{Cc}\p{Cs}]/u.test(query)) {
       throw new TypeError("invalid query");
     }
-    const terms = query.match(/[\p{L}\p{N}\p{M}\p{Co}_]+/gu) ?? [];
+    const terms = query.match(/[\p{L}\p{N}\p{M}\p{Co}]+/gu) ?? [];
     const match = terms.map((term) => `"${term.replaceAll('"', '""')}"`).join(" OR ");
     const limit = request.limit === undefined ? 10 : request.limit;
     if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new TypeError("invalid limit");

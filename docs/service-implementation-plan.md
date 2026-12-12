@@ -322,6 +322,14 @@ qualification with fresh approval before closing Phase 4.
 | [Write denial](https://github.com/psmfd/copilot-plugin-expertise/pull/12#discussion_r4898602089) | Use a non-truncating write-only open. A write-only canary must fail qualification and retain its contents. |
 | [Listener teardown](https://github.com/psmfd/copilot-plugin-expertise/pull/12#discussion_r4898602091) | Close sockets and listener on early failure and before testing refusal. |
 
+**[Incremental review](https://github.com/psmfd/copilot-plugin-expertise/pull/12#pullrequestreview-6313033619)
+of 75a07cf.** The six fixes above passed 152 tests and all six threads
+were resolved. Accepted the [underscore finding](https://github.com/psmfd/copilot-plugin-expertise/pull/12#discussion_r4898651332).
+The new test compares space and underscore separators against a record
+matching just one term. Also corrected the standalone procedure to
+require separate pending-row evidence. The disposable stage alone
+provides partial qualification.
+
 ## M3: Implement protected runtime and installation
 
 Add a real service entry point (`service/main.mjs`), protected configuration
