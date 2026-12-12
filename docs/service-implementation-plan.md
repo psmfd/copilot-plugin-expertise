@@ -213,7 +213,18 @@ address families, rejecting omitted ports, 80 and 0 and accepting 8080.
 | --- | --- | --- |
 | [2. Escaped output](https://github.com/psmfd/copilot-plugin-expertise/pull/12#discussion_r4896148409) and A4 | Open | Budget escaped UTF-8 JSON within the native 24,000-byte limit and retain the service limit. Keep escaping, return ranked hits that fit and report truncation. Cover code-heavy and multibyte records. |
 | [5. Embedding deadline](https://github.com/psmfd/copilot-plugin-expertise/pull/12#discussion_r4896148416) | Open | Cancel timed-out work at the provider boundary. Release the slot only after termination or cancellation acknowledgement. Verify bounded fallback, semantic refusal, later recovery and no overlap. |
-| [9. Search memory](https://github.com/psmfd/copilot-plugin-expertise/pull/12#discussion_r4896148440) | Open | Rank IDs and scores before fetching winning text in the same SQLite read transaction. Compare keyword, semantic, best-chunk and fused rankings, tie ordering and memory on a broad synthetic query. |
+| [9. Search memory](https://github.com/psmfd/copilot-plugin-expertise/pull/12#discussion_r4896148440) | Verified | Rank IDs and scores before fetching winning text in the same SQLite read transaction. Compare keyword, semantic, best-chunk and fused rankings, tie ordering and memory on a broad synthetic query. |
+
+**Search memory, 2026-12-11.** Node 24 passed 135 tests including
+[body-read counting, hybrid ordering, WAL replacement and corruption checks](../tests/service-search-index.test.mjs).
+A local macOS comparison against `baa71d0` used fresh processes and one
+disk-backed synthetic index of 1,024 matching records with 128 KiB bodies
+and two vectors per record. At limits 1 and 10, the serialized result hashes
+matched for all six searches. Peak process RSS in MiB was 212 → 51 and
+212 → 53 for keyword, 215 → 53 and 215 → 55 for semantic, and 365 → 55 and
+365 → 56 for hybrid. These measurements are observations, not CI thresholds.
+Exact fusion still retains candidate IDs and scores proportional to the
+candidate count. Text retrieval is limited to winners.
 
 #### 3. Qualification integrity and draft admission
 

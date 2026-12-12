@@ -259,26 +259,28 @@ export function createSearchIndex(db) {
     let semantics = [];
     if (mode !== "semantic" && match) {
       keywords = db.prepare(`
-        SELECT d.id, d.title, d.body, d.source, bm25(expertise_search_fts) AS rank
+        SELECT d.id, -bm25(expertise_search_fts) AS score
         FROM expertise_search_fts JOIN expertise_search_docs d ON d.id = expertise_search_fts.id
         WHERE expertise_search_fts MATCH ?
       `).all(match);
-      keywords.sort((a, b) => a.rank - b.rank || compareId(a, b));
+      keywords.sort((a, b) => b.score - a.score || compareId(a, b));
     }
     if (mode !== "keyword") {
-      semantics = db.prepare("SELECT id, title, body, source, vector FROM expertise_search_docs WHERE vector IS NOT NULL")
-        .all().map(({ vector: blob, ...record }) => ({ ...record, score: cosine(queryVector, blob) }));
-      const byId = new Map(semantics.map((record) => [record.id, record]));
+      const byId = new Map();
+      const vectors = db.prepare("SELECT id, vector FROM expertise_search_docs WHERE vector IS NOT NULL");
+      for (const { id, vector } of vectors.iterate()) {
+        byId.set(id, { id, score: cosine(queryVector, vector) });
+      }
       for (const chunk of db.prepare("SELECT entry_id, vector FROM expertise_search_chunks").iterate()) {
         const record = byId.get(chunk.entry_id);
         if (!record) throw new Error("orphan index vector");
         record.score = Math.max(record.score, cosine(queryVector, chunk.vector));
       }
-      semantics.sort((a, b) => b.score - a.score || compareId(a, b));
+      semantics = [...byId.values()].sort((a, b) => b.score - a.score || compareId(a, b));
     }
     let results;
     if (mode === "keyword") {
-      results = keywords.map(({ rank, ...record }) => ({ ...record, score: -rank }));
+      results = keywords;
     } else if (mode === "semantic") {
       results = semantics;
     } else {
@@ -287,7 +289,7 @@ export function createSearchIndex(db) {
         list.forEach((record, index) => {
           let entry = fused.get(record.id);
           if (!entry) {
-            entry = { id: record.id, title: record.title, body: record.body, source: record.source, score: 0 };
+            entry = { id: record.id, score: 0 };
             fused.set(record.id, entry);
           }
           entry.score += 1 / (60 + index + 1);
@@ -295,7 +297,15 @@ export function createSearchIndex(db) {
       }
       results = [...fused.values()].sort((a, b) => b.score - a.score || compareId(a, b));
     }
-    return { requestedMode, mode, notices, semanticCoverage, results: results.slice(0, limit) };
+    // Keep both rankings complete for fusion. Fetch text only for final winners
+    // in rank order, before releasing the read snapshot.
+    const fetch = db.prepare("SELECT title, body, source FROM expertise_search_docs WHERE id = ?");
+    const winners = results.slice(0, limit).map(({ id, score }) => {
+      const row = fetch.get(id);
+      if (!row) throw new Error("missing ranked record");
+      return { id, ...row, score };
+    });
+    return { requestedMode, mode, notices, semanticCoverage, results: winners };
   }
 
   // Keep metadata, FTS matches, and vectors on one SQLite read snapshot even

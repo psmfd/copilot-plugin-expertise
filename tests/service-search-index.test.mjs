@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { createSearchIndex } from "../service/search-index.mjs";
@@ -256,4 +259,72 @@ test("sparse chunks cannot replace a searchable generation", (t) => {
     assert.deepEqual(index.search(request), before);
     assert.equal(index.readApproved({ id: "safe" }).contentPart, "copy");
   }
+});
+
+// A temporary view counts body reads without depending on the query plan.
+function observeBodies(db, observe) {
+  db.function("observe_body", { directOnly: false }, (body) => {
+    observe();
+    return body;
+  });
+  db.exec(`CREATE TEMP VIEW expertise_search_docs AS
+    SELECT id, title, observe_body(body) AS body, source, vector FROM main.expertise_search_docs`);
+}
+
+test("only winners load text, including a hybrid winner below both first places", (t) => {
+  const { db, index } = fixture();
+  t.after(() => db.close());
+  index.replaceGeneration([
+    record("a", "common", "same"),
+    record("b", "common", "same", [1, 1]),
+    record("c", "other", "same", [1, 0]),
+    record("d", "common", "same", [0, 1]),
+  ], model);
+  let reads = 0;
+  observeBodies(db, () => reads++);
+  for (const [mode, winner] of [["keyword", "a"], ["semantic", "c"], ["hybrid", "b"]]) {
+    reads = 0;
+    const result = index.search({ ...context, query: "common", queryVector: [1, 0], mode, limit: 1 });
+    assert.deepEqual(ids(result), [winner]);
+    assert.equal(result.results[0].body, "same");
+    assert.equal(reads, 1, mode);
+    if (mode === "hybrid") assert.equal(result.results[0].score, 2 / 62);
+  }
+});
+
+test("winning text comes from the ranking snapshot during concurrent replacement", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "expertise-generation-"));
+  const file = join(dir, "index.db");
+  const db = new DatabaseSync(file);
+  db.exec("PRAGMA journal_mode = WAL");
+  const writer = new DatabaseSync(file);
+  t.after(() => {
+    writer.close();
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const index = createSearchIndex(db);
+  const other = createSearchIndex(writer);
+  index.replaceGeneration([record("a", "common", "old"), record("b", "common", "old")], null);
+  let replaced = false;
+  observeBodies(db, () => {
+    if (replaced) return;
+    other.replaceGeneration([record("b", "common", "new")], null);
+    replaced = true;
+  });
+  const request = { query: "common", mode: "keyword" };
+  assert.deepEqual(index.search(request).results.map((row) => row.body), ["old", "old"]);
+  assert.ok(replaced);
+  assert.deepEqual(index.search(request).results.map((row) => row.body), ["new"]);
+});
+
+test("semantic ranking rejects orphan chunks and corrupt nonwinning vectors", (t) => {
+  const { db, index } = fixture();
+  t.after(() => db.close());
+  index.replaceGeneration([record("a", "common", "first", [1, 0]), record("b", "common", "last", [0, 1])], model);
+  const search = () => index.search({ ...context, query: "common", queryVector: [1, 0], mode: "semantic", limit: 1 });
+  db.exec("INSERT INTO expertise_search_chunks VALUES ('missing', 1, zeroblob(8))");
+  assert.throws(search, /orphan index vector/);
+  db.exec("DELETE FROM expertise_search_chunks; UPDATE expertise_search_docs SET vector = zeroblob(1) WHERE id = 'b'");
+  assert.throws(search, /corrupt index vector/);
 });
