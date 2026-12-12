@@ -2,13 +2,11 @@
 
 Last updated: 2026-12-11.
 
-**Approval status:** the user ratified M1 and ADR-004 on 2026-12-11; M1 is Done.
-M2-M7 remain unapproved. No privileged installation, additional host grants,
-new runtime dependencies, live-data migration, commits/pushes or production
-activation are authorized by this M1 approval.
+**Approval status** — M1 and M2 are complete. The user authorized the
+M2 commit, push and review PR against `dev`. M3–M7, live-data migration
+and production activation remain unapproved. Temporary synthetic host
+grants have been removed.
 
-The user separately authorized committing, pushing and publishing the M1
-documentation PR on 2026-12-11. That publication does not approve M2-M7.
 Review change: [M1 PR #11](https://github.com/psmfd/copilot-plugin-expertise/pull/11),
 targeting `dev` from `docs/service-production-contract`.
 
@@ -49,18 +47,17 @@ results nor Ubuntu CI qualify Debian or Windows.
 
 ## Current baseline
 
-This baseline records separate local service development and synthetic runs.
-The M1 documentation delivery does not include that service implementation,
-native wrapper or qualification harness. Inline source paths below identify
-unpublished development work, not capabilities supplied by this docs branch.
+The M2 delivery includes the synthetic service components, native adapter
+and qualification harness. Separate local work on review, publication and
+inference is outside this change.
 
 | Work | Status | Evidence and limitation |
 | --- | --- | --- |
-| Service foundation | In progress | Scoped auth, approved-only search/read, Form B staging/isolation, review/publication primitives and indexing exist under `service/`; protected installation, discovery and the independent review broker do not |
+| Service foundation | In progress | Scoped auth, approved-only search/read, Form B staging/isolation and indexing exist under `service/`; protected installation, discovery and the independent review broker do not |
 | Pinned CONNECT client | Done for synthetic transport | Local development tests in `tests/service-adapter-client.test.mjs`; end-to-end TLS, exact leaf pinning, bounded requests and no proxy-to-direct fallback |
 | Qualification controls | Done for synthetic transport | Local development tests in `tests/service-proxy-qualification.test.mjs` and [ADR-003](../adrs/003-verified-host-qualification.md) retain denied-host, denied-file and direct-network controls |
 | Actual macOS CLI and VS Code transport | Done in tested configurations | [Qualification record](companion-service.md#sandboxed-transport-qualification); full probes and independent policy evidence passed, temporary grants removed and fixtures stopped |
-| Native service tool registration | Pending | `extensions/expertise/service-tools.mjs` exists but is not wired; transport qualification does not qualify native callbacks |
+| Native service tool registration | Done for synthetic data | [Native qualification](companion-service.md#native-synthetic-qualification) passed in both macOS hosts. See the regression scope below. |
 | Production installation and activation | Not delivered; activation disabled | Separate identity, protected runtime, authenticated discovery, review authority, recovery and platform gates remain |
 
 The CLI qualification retained denied-destination built-in MCP startup
@@ -78,7 +75,7 @@ passed: implementation approval is still required.
 | ID | Milestone | Status | Prerequisites | Completion evidence |
 | --- | --- | --- | --- | --- |
 | M1 | Track scope and ratify production boundaries | Done | M1 execution and contract ratification approved | [#9 filed](https://github.com/psmfd/copilot-plugin-expertise/issues/9); [ADR-004 Accepted](../adrs/004-production-service-boundaries.md); user ratified 2026-12-11; [review PR #11](https://github.com/psmfd/copilot-plugin-expertise/pull/11) |
-| M2 | Wire opt-in native tools against synthetic data | Pending approval | M1; completed synthetic transport baseline | Not delivered |
+| M2 | Wire opt-in native tools against synthetic data | Done | M1; completed synthetic transport baseline; M2 execution approval | Native CLI and VS Code synthetic controls passed. CLI default and snapshot regression checks passed within the scope below |
 | M3 | Implement protected runtime and installation | Pending approval | M1 | Not delivered |
 | M4 | Implement enrollment, discovery and rotation | Pending approval | M3 | Not delivered |
 | M5 | Implement independent review/publication authority | Pending approval | M3 | Not delivered |
@@ -122,7 +119,7 @@ those protections.
 contracts are documented. Platform authorization questions are identified as
 gates, not papered over by a prompt, nonce or shared desktop credential.
 This gate is met by the 2026-12-11 user ratification and accepted ADR-004.
-M2 requires its own subsequent execution approval.
+M2 was subsequently approved separately.
 
 **Document evidence:** on macOS, `git diff --check` passed; a read-only Node
 checks verified required ADR sections, Accepted status, the M1-only approval
@@ -130,6 +127,22 @@ boundary and local Markdown link targets. This is documentation
 evidence, not runtime, installation or host qualification.
 
 ## M2: Wire opt-in native tools against synthetic data
+
+Execution approved on 2026-12-11. Use an isolated worktree based on merged
+`dev`, preserving the existing local service-development checkout. Include
+only the reviewed service components and tests needed for the synthetic
+native integration. Existing service code was not delivered by M1.
+
+1. Establish host SDK and proxy compatibility without bypassing host policy.
+2. Implement opt-in synthetic configuration and native search, read and
+   staging tools, preserving the default and snapshot pilot.
+3. Validate Form B, idempotency, bounded advisory output and isolation.
+4. Qualify actual native callbacks and denial controls in both macOS hosts;
+   record effective policy and clean up temporary fixtures and permissions.
+
+If native host support is unavailable or policy-blocked, stop and discuss
+rather than substitute MCP or weaken sandboxing. Additional grants require
+separate approval. M2 does not authorize live data or production activation.
 
 Update `extensions/expertise/extension.mjs`, reuse/extend
 `extensions/expertise/service-tools.mjs`, add a trusted service-mode
@@ -331,6 +344,27 @@ make private workstation artifacts the only evidence for a Done milestone.
 | 2026-12-11 | M1 documentation publication authorized; missing repository PR template tracked separately before publication edits | Issue #10; isolated docs branch excludes unfinished service code and workflow changes |
 | 2026-12-11 | Prepared the isolated M1 review change with supporting ADRs and README navigation | Eight Markdown-only files; 16 local links/anchors, ADR structure/status and milestone approval boundaries verified |
 | 2026-12-11 | Committed and pushed M1 documentation; published the non-draft review PR against `dev` | [PR #11](https://github.com/psmfd/copilot-plugin-expertise/pull/11); unfinished service code and workflow changes remain outside the PR; not merged |
+| 2026-12-11 | Confirmed M1 merged and user approved M2 implementation | PR #11 merged as `73945e8d56c5e97b694e7066969c3bfe0b15212d`; isolated M2 worktree based on merged `origin/dev`; no host grants or production activation |
+| 2026-12-11 | Started synthetic-only native integration in the isolated M2 worktree | Three service handlers, retry handling and a private fixture descriptor are under development; neither native host nor sandbox process placement is qualified |
+| 2026-12-11 | Exercised synthetic handlers and fixed in-provider control wrapper locally | Node 24 repository suite: 114 passing; this is not native host or sandbox qualification. Temporary host grants have not been approved or applied |
+| 2026-12-11 | User approved temporary synthetic CLI and VS Code qualification grants | A disposable service and isolated CLI profile are in use; VS Code User allowlist changes and host results remain pending. Sandbox bypass and production activation remain prohibited |
+| 2026-12-11 | Ran native synthetic provider in isolated macOS CLI 1.0.124 | The raw sandboxed tool records show successful search, read and draft staging and all fixed qualification markers, including direct loopback `EPERM`; observed inventory has no MCP-origin tools. Session policy files include a local proxy and both canary denials. VS Code remains unqualified; CLI exited and its temporary settings were restored |
+| 2026-12-11 | Exercised native CLI draft retry and validation | Raw sandboxed tool records show the same receipt for an identical retry, a conflict for a changed candidate using the same key, and rejection of an Info candidate without justification |
+| 2026-12-11 | Paused VS Code qualification | Two user-operated isolated VS Code launches created their user-data directory but displayed no window or error. The user was unavailable for a diagnostic launch. The synthetic service was stopped; temporary CLI and isolated VS Code profile settings were removed, with sandboxing left enabled. The private synthetic fixture remains in the session workspace after the cleanup command was denied by a guard |
+| 2026-12-11 | Completed changed-file lint review | Linter reported PASS after individual JavaScript syntax checks and JSON validation; no configured Markdown linter. This does not resolve the VS Code qualification blocker |
+| 2026-12-11 | Resolved VS Code 1.150.0 startup and hook failures | A 109-byte IPC path exceeded the 103-byte limit. A short private profile fixed startup. The approved read-only grants for three global preToolUse guards and their three helpers resolved exit 126. Sandboxing stayed on and bypass stayed off. |
+| 2026-12-11 | Verified native VS Code synthetic callbacks | The VS Code 1.150.0 journal recorded all eight expertise calls as sandboxed. Search, read, stage, identical retry and pending exclusion succeeded. Pending read, changed content with the same key and Info without justification were rejected. The first callback recorded all qualification markers including direct loopback EPERM, authorization, TLS pin and denial controls. Later calls reuse the probe result. |
+| 2026-12-11 | Checked provider placement and tool inventory | Process ancestry and the extension bootstrap log confirmed that the Copilot extension host under the VS Code agent host imported the cached expertise entry. All ten cached files matched. The 84-tool baseline included the three deferred expertise tools and a deferred computer-use MCP route. No MCP invocation occurred. |
+| 2026-12-11 | Restored isolated settings and stopped the service | Verified both network toggles off, bypass off, sandbox on and temporary paths and allowlist cleared. Removed both newly generated fixtures. Earlier retained fixture untouched. Node 24 suite passed 114/114 with the verified indexing interpreter. |
+| 2026-12-11 | Completed M2 regression checks | Sandboxed CLI 1.0.125 registered only `expertise_search` for M1, M2 default mode and a disposable snapshot package. M1 and M2 returned the same setup refusal with the existing prototype denied. The snapshot reader rejected the non-operator-owned package. The publisher and snapshot sources match M1. VS Code cached all 23 default package files unchanged. Temporary grants restored. |
+| 2026-12-11 | Verified M2 for review against `dev` | Node 24 `node --test tests/*.test.mjs` passed 126 tests with a trusted Python interpreter. Includes [entry selection](../tests/service-entry.test.mjs), [transport](../tests/service-adapter-client.test.mjs), [native handlers](../tests/service-native-integration.test.mjs) and [synthetic search](../tests/search.test.mjs). |
+
+The CLI regression checks compared registration and refusal behavior.
+Positive fixture retrieval was tested by the synthetic search suite. The
+VS Code default-mode check covered packaging only. The native VS Code
+callback evidence above covers opt-in service mode. No live snapshot was
+opened or replaced. These checks do not qualify a new operator installation.
+Further temporary grants and M3 execution require separate approval.
 
 ### M1 authorization advisory
 

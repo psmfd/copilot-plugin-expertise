@@ -21,13 +21,13 @@ jobs:
           bash -n setup.sh
           while IFS= read -r -d '' file; do
             node --check "$file"
-          done < <(find extensions integrations scripts tests -type f \( -name '*.mjs' -o -name '*.cjs' \) -print0)
+          done < <(find extensions integrations service scripts tests -type f \( -name '*.mjs' -o -name '*.cjs' \) -print0)
           python3 - <<'PY'
           import ast
           import json
           from pathlib import Path
           json.loads(Path("plugin.json").read_text())
-          for root in ("extensions", "scripts", "tests"):
+          for root in ("extensions", "scripts", "service", "tests"):
               for path in Path(root).rglob("*.py"):
                   ast.parse(path.read_bytes(), filename=str(path))
           PY

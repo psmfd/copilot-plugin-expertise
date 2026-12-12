@@ -9,21 +9,12 @@ See the [implementation plan and progress tracker](service-implementation-plan.m
 for milestone status, dependencies, completion evidence and remaining approval
 gates.
 
-Separate local development has produced testable components, not an installed
-service. That implementation and its qualification harness are not delivered
-by the M1 documentation change. The component baseline includes a TLS-pinned
-client and service composition, scoped credentials,
-draft staging, review presentation and publication primitives, and a
-chunk-aware index. A macOS-only offline embedding provider uses the pinned
-Snowflake model through the existing verified runtime and a deny-network
-sandbox. Its dependency bytes and protected installation are not yet
-attested. Its host-tool wrapper is not installed or wired into
-Copilot. It does not yet include authenticated service discovery, a protected
-runtime or review broker, or pilot corpus migration. The internal review and
-publication functions trust their caller and must not be exposed to an
-adapter. TLS pinning is only meaningful when the service key and client trust
-anchor are installed outside the adapter user's control. The older plain
-loopback transport is for synthetic tests only. Tests use synthetic data.
+M2 includes a synthetic TLS service, scoped credentials, approved-record
+search and read, draft staging, a chunk-aware index and native adapters.
+The separate review, publication and offline inference prototypes are
+outside this delivery. Authenticated discovery, a protected runtime,
+independent review and migration remain future work. The synthetic
+descriptor and its TLS pin are controlled by the same desktop account.
 
 ## Intended behavior
 
@@ -74,8 +65,8 @@ specifies an installer-protected runtime and
 connection descriptor, a separate non-root service identity, independently
 revocable CLI/VS Code profiles, and a protected operator control path.
 None of these installation or authorization protections is implemented by
-the current component composition. M2-M7 and production activation remain
-unapproved.
+the current component composition. M2 synthetic integration is approved and
+in progress; M3-M7 and production activation remain unapproved.
 
 The descriptor, not a workspace or endpoint response, establishes the
 loopback endpoint and exact certificate pin. Production native adapters
@@ -108,6 +99,14 @@ VS Code's policy may disable third-party language-model tools. A running
 service does not override that policy or prove a Chat adapter works. Qualify
 the actual host, policy, sandbox and process placement before enabling it.
 
+The M2 experimental descriptor and adapter credential are synthetic
+development inputs controlled by the desktop account; they provide no
+production trust or identity boundary. The opt-in tools expose approved-only
+search and paginated read, plus Form B draft staging. A staged draft is not
+reviewed or published. A returned retry key must be reused with the identical
+candidate after an ambiguous response; a completely lost tool response cannot
+recover its key. No automatic retry occurs.
+
 The existing Pi-compatible Form B validator is reused for draft intake. The
 service additionally rejects empty titles or bodies and NUL or malformed
 Unicode in indexable title, body, or source fields, before accepting a draft.
@@ -116,8 +115,8 @@ Reconciliation is tracked in [issue #8](https://github.com/psmfd/copilot-plugin-
 
 ## Sandboxed transport qualification
 
-The following records describe prior local development runs. Referenced
-service/probe paths are not supplied by this M1 documentation delivery.
+The following records describe synthetic development runs. The transport
+probe and native callback checks exercise different host processes.
 
 The pinned client accepts an explicit `proxyUrl` for a host-supplied local
 HTTP proxy. It uses CONNECT only to the configured `127.0.0.1` service port,
@@ -169,11 +168,12 @@ phases.
 | Local synthetic CONNECT proxy | Client search, staging, scope, same-CA pinning and deadline tests pass |
 | Copilot CLI sandbox proxy | Full synthetic probe passed in the tested macOS configuration, with independently verified generated sandbox policy and manual exact-path approval |
 | VS Code sandbox proxy | Full synthetic probe passed in the tested macOS configuration, with independently verified host rules and denied-file controls |
-| Native service tools | Not wired; tested macOS transport prerequisite passed, opt-in integration remains pending |
+| Native service tools | Opt-in search, read and draft staging passed in both tested macOS hosts |
 | Production activation | Disabled; protected installation, discovery and review gates remain |
 
 Inspect the effective policy in each actual host before and after the probe.
-Sandboxing must stay on and MCP must stay disabled. Additional host access
+Keep sandboxing enabled. Disable built-in MCP servers where supported,
+record any remaining routes and never invoke MCP for these checks. Additional host access
 grants require explicit approval; a host/domain allowlist is not a per-port
 boundary. A stale proxy URL returning `ECONNREFUSED` is not a policy verdict.
 If the proxy refuses the target or substitutes a certificate, stop rather
@@ -321,6 +321,34 @@ grants removed from the disposable profile, and that profile's outbound and
 local networking disabled. Its sandbox stays enabled with bypass disabled.
 Normal CLI settings and the restored VS Code settings were not changed.
 Both tested hosts have now passed the synthetic transport prerequisite.
-Opt-in native-tool wiring and its own host qualification remain subsequent
-work; production still requires the protected installation, authenticated
-discovery and independent review gates.
+
+### Native synthetic qualification
+
+Use an isolated profile and a private, disposable fixture. Before changing
+any permissions, obtain approval for the specific profile, paths and network
+scope. The VS Code User allowlist applies to other windows in that instance.
+Allowing `127.0.0.1` can expose other ports. Keep bypass off, deny both
+canaries and the private key directory, and limit extra reads to the plugin,
+descriptor, runtime data and required guard files. Verify the effective
+policy before making calls. Use a short profile path on macOS so that the
+main IPC socket fits within 103 bytes.
+
+Start the host with the descriptor and qualification variables documented
+in the [README](../README.md). Register the plugin root. Check that all
+three native tools are present and inspect the actual tool inventory.
+The first callback runs the probe and later calls reuse its result.
+Check native events independently of the assistant's summary.
+
+1. Search for `cedarvalve` in keyword mode and read `synthetic-approved`.
+2. Stage a synthetic Form B draft, retry with the same candidate and key,
+   and compare draft IDs. Search for its unique title and read its draft ID.
+   Neither operation should reveal pending content.
+3. Change the title while retaining the key, then try a new Info candidate
+   without justification. Expect a conflict and a validation failure.
+4. Verify the proxy, pin, authorization, file and network controls in the
+   sandboxed results. Stop the service, restore the profile and check that
+   temporary grants are gone.
+
+The macOS CLI and VS Code runs passed these synthetic controls. VS Code
+listed a deferred computer-use MCP route. No MCP tool was invoked. The
+snapshot pilot and production installation remain separate from this test.
