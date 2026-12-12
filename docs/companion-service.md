@@ -411,3 +411,27 @@ Check native events independently of the assistant's summary.
 The macOS CLI and VS Code runs passed these synthetic controls. VS Code
 listed a deferred computer-use MCP route. No MCP tool was invoked. The
 snapshot pilot and production installation remain separate from this test.
+
+### Post-remediation evidence on macOS
+
+At [a76e7be](https://github.com/psmfd/copilot-plugin-expertise/commit/a76e7be50e43cce1538adaa938b943f1443314bf),
+Copilot CLI 1.0.125 used a local synthetic model driver and the native
+extension. Two attempts stopped at permission prompts. The completed
+session recorded eight sandboxed expertise calls. The first search
+returned all eleven markers, including direct loopback denial with
+`EPERM`. The generated policy denied direct egress and host-loopback
+ingress, configured a proxy and included both canary denials. The
+extension bootstrap log identified the tested entry. No MCP tool ran.
+
+The approved read succeeded. An ordinary synthetic Form B draft returned
+the same ID and key on retry. Pending search returned no hits, pending
+read failed, and the changed-content retry and unjustified Info candidate
+were rejected. The CLI service stopped and the disposable profiles were
+restored.
+
+With service mode off, M1 and M2 exposed only `expertise_search` and
+returned identical setup refusals with the pilot denied. The disposable
+snapshot package also exposed only search and failed operator verification.
+VS Code 1.150.0 cached all 26 default package files byte-for-byte. This
+covers packaging and refusal behavior. Positive snapshot retrieval from
+an operator installation remains outside this run.

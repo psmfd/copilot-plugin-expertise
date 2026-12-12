@@ -276,10 +276,10 @@ limits credential IDs and leaves administrative recovery outside M2.
 
 #### 4. Requalification and review closure
 
-- [ ] For each accepted defect, reproduce it with a synthetic test, record
+- [x] For each accepted defect, reproduce it with a synthetic test, record
   the fix commit and passing evidence, and reply on its original thread.
   Resolve each thread only after its fix is on the PR and verified.
-- [ ] Update the service documentation, run the 126-test Node 24 baseline
+- [x] Update the service documentation, run the 126-test Node 24 baseline
   plus new regressions, and check lint, ranking parity, memory and recovery.
 - [ ] Obtain renewed approval before temporary grants. Repeat native CLI
   and VS Code synthetic checks with sandboxing on, bypass off and no MCP
@@ -289,6 +289,23 @@ limits credential IDs and leaves administrative recovery outside M2.
 - [ ] Record results here, check working-tree and commit-range secret scans,
   verify GitHub checks and obtain CodeRabbit re-review. Reconcile remaining
   threads before merge. M3–M7 and production activation remain separate.
+
+**Phase 4 audit, 2026-12-12.** At [a76e7be](https://github.com/psmfd/copilot-plugin-expertise/commit/a76e7be50e43cce1538adaa938b943f1443314bf),
+all ten original threads were resolved. Nine have fix references. The
+[disputed port finding](https://github.com/psmfd/copilot-plugin-expertise/pull/12#discussion_r4896148415)
+retains the [proxy contract](companion-service.md) and
+[Node port normalization reference](https://nodejs.org/api/url.html#urlport).
+The Phase 3 probe isolation fix is in a76e7be. Node 24 passed 149 tests,
+including ranking, provider recovery, client binding and interrupted probes.
+Syntax, link, workflow and both secret checks passed. The default search
+and snapshot sources match M1. Rechecked all six Phase 2 benchmark pairs
+against the recorded results. The search index is unchanged since 926f10d.
+The [post-remediation run](companion-service.md#post-remediation-evidence-on-macos)
+covered the approved disposable CLI and VS Code profiles. CLI passed eight
+sandboxed calls with all eleven markers on the first search. The M1 and M2
+default refusals matched, the snapshot ownership check failed closed and
+all 26 VS Code default package files matched. VS Code service callbacks
+and CodeRabbit re-review remain open.
 
 ## M3: Implement protected runtime and installation
 
