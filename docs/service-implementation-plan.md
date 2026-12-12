@@ -281,12 +281,12 @@ limits credential IDs and leaves administrative recovery outside M2.
   Resolve each thread only after its fix is on the PR and verified.
 - [x] Update the service documentation, run the 126-test Node 24 baseline
   plus new regressions, and check lint, ranking parity, memory and recovery.
-- [ ] Obtain renewed approval before temporary grants. Repeat native CLI
+- [x] Obtain renewed approval before temporary grants. Repeat native CLI
   and VS Code synthetic checks with sandboxing on, bypass off and no MCP
   invocation. Verify inventory, provider placement, authorization, exact
   pinning, denials, retry, isolation and default and snapshot regressions.
   Restore settings, remove grants and stop disposable services.
-- [ ] Record results here, check working-tree and commit-range secret scans,
+- [x] Record results here, check working-tree and commit-range secret scans,
   verify GitHub checks and obtain CodeRabbit re-review. Reconcile remaining
   threads before merge. M3–M7 and production activation remain separate.
 
@@ -310,8 +310,7 @@ the new service fixtures removed.
 
 **[Full re-review](https://github.com/psmfd/copilot-plugin-expertise/pull/12#issuecomment-7651930659) of 816c80d.**
 Six additional inline findings were accepted. The first CLI result above
-predates the new marker and write check. Repeat CLI and VS Code service
-qualification with fresh approval before closing Phase 4.
+predates the new marker and write check. Both service runs were repeated with fresh approval as recorded below.
 
 | Review thread | Remediation and verification |
 | --- | --- |
@@ -329,6 +328,17 @@ The new test compares space and underscore separators against a record
 matching just one term. Also corrected the standalone procedure to
 require separate pending-row evidence. The disposable stage alone
 provides partial qualification.
+
+**Phase 4 host verification, 2026-12-12.** [4e32f5b](https://github.com/psmfd/copilot-plugin-expertise/commit/4e32f5b50846367be5661decdc157a6ab0739209)
+fixed the underscore and standalone evidence findings. All 153 tests,
+nine GitHub checks and both secret scans passed. The full and incremental
+reviews accounted for 17 resolved inline threads. The
+[revised probe](companion-service.md#revised-probe-on-december-12-2026)
+passed on macOS CLI and VS Code. Each journal recorded eight sandboxed
+expertise calls with matching retry receipts and independent pending
+exclusion. Both profiles were restored and both services stopped.
+Verify checks and review status on the documentation commit before merge.
+Merge and production activation require separate approval.
 
 ## M3: Implement protected runtime and installation
 

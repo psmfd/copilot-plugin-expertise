@@ -448,9 +448,37 @@ VS Code 1.150.0 cached all 26 default package files byte-for-byte. This
 covers packaging and refusal behavior. Positive snapshot retrieval from
 an operator installation remains outside this run.
 
-
 The service-mode VS Code instance loaded the same package and applied
 the sandbox configuration. Its pre-warmed session expired before any
 native call. The launcher restored the isolated profile, stopped the
-service and the disposable fixtures were removed. Repeat both host runs
-on the revised probe before closing M2.
+service and the disposable fixtures were removed.
+
+#### Revised probe on December 12, 2026
+
+After renewed approval, Copilot CLI 1.0.125 and VS Code 1.150.0 each ran
+eight sandboxed expertise calls against separate synthetic services at
+[4e32f5b](https://github.com/psmfd/copilot-plugin-expertise/commit/4e32f5b50846367be5661decdc157a6ab0739209).
+All 26 plugin files matched the checkout and the VS Code cache. The CLI
+bootstrap imported the staged entry. VS Code process ancestry and the
+bootstrap log placed the cached entry under the Copilot agent host.
+Both inventories contained all three expertise tools. VS Code also
+listed a deferred computer-use MCP route. Its journal recorded a skill
+lookup and tool discovery before the expertise calls. Neither journal
+recorded an MCP invocation.
+
+The extension launch policies denied direct egress and host-loopback
+ingress, configured a local proxy and denied the private key directory
+and both canaries. Separate in-process host policies allowed networking.
+The evidence below applies to the native extension callbacks only.
+
+- Both first searches returned all eleven markers, including
+  `DISPOSABLE_FORM_B_STAGE_PASS`, TLS pinning, authorization, unlisted
+  proxy and file denials, and `DIRECT_SERVICE_CONNECTION_RESULT:EPERM`.
+  Both approved reads returned the synthetic body.
+- Each host staged an ordinary draft. The retry returned the same ID
+  and key. Keyword search returned no hits for its unique title and read
+  rejected its pending ID. Changed content under the same key and an
+  Info candidate without justification were both rejected.
+- Both launchers stopped their services. The restored profiles had
+  sandboxing on, bypass off, outbound and local networking off and no
+  temporary path grants or host allowlist. Both fixtures were removed.
