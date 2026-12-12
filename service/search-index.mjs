@@ -1,5 +1,9 @@
 import { createHash } from "node:crypto";
 
+// FTS5 unicode61 treats marks as separators except for the combining
+// diacritics recognized by sqlite3Fts5UnicodeIsdiacritic (U+0300–U+0331).
+const keywordTerm = /[\p{L}\p{N}\p{Co}\u0300-\u0304\u0306-\u030c\u030f\u0311\u031b\u0323-\u0328\u032d\u032e\u0330\u0331]+/gu;
+
 const MAX_DIMENSIONS = 4096;
 const MAX_RECORD_TEXT = 512 * 1024;
 
@@ -224,7 +228,7 @@ export function createSearchIndex(db) {
     if ([...query].length > 2000 || /[\p{Cc}\p{Cs}]/u.test(query)) {
       throw new TypeError("invalid query");
     }
-    const terms = query.match(/[\p{L}\p{N}\p{M}\p{Co}]+/gu) ?? [];
+    const terms = query.match(keywordTerm) ?? [];
     const match = terms.map((term) => `"${term.replaceAll('"', '""')}"`).join(" OR ");
     const limit = request.limit === undefined ? 10 : request.limit;
     if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new TypeError("invalid limit");

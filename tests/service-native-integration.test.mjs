@@ -69,6 +69,8 @@ test("registered handlers use pinned proxy transport and isolate staged drafts",
   const call = (name, args) => definitions.find((tool) => tool.name === name).handler(args);
   assert.match(await call("expertise_search", { query: "cedarvalve", mode: "keyword" }), /cedarvalve/);
   assert.match(await call("expertise_read", { id: "synthetic-approved" }), /Synthetic approved expertise/);
+  const separated = await call("expertise_search", { query: "cedarvalve\u0903absent_baz", mode: "keyword" });
+  assert.deepEqual(JSON.parse(separated.split("\n")[2]).results.map(({ id }) => id), ["synthetic-approved"]);
   const markup = await call("expertise_search", { query: "markup", mode: "keyword", limit: 6 });
   const encoded = markup.split("\n")[2];
   assert.ok(Buffer.byteLength(encoded) <= 24_000);

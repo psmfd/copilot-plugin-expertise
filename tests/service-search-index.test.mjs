@@ -355,3 +355,17 @@ test("underscores and spaces separate literal OR terms equally", (t) => {
   assert.deepEqual(search("SQLite backup"), ["sqlite"]);
   assert.deepEqual(search("SQLite_backup"), search("SQLite backup"));
 });
+
+test("keyword terms split at separator marks but retain unicode61 combining diacritics", (t) => {
+  const { db, index } = fixture();
+  t.after(() => db.close());
+  index.replaceGeneration([
+    record("first", "foo", "body"),
+    record("joined", "foobar", "body"),
+  ], null);
+  const search = (query) => ids(index.search({ query, mode: "keyword" }));
+  assert.deepEqual(search("foo\u0903bar_baz"), ["first"]);
+  assert.deepEqual(search("foo\u20ddbar"), ["first"]);
+  assert.deepEqual(search("foo\u0305bar"), ["first"]);
+  assert.deepEqual(search("foo\u0301bar"), ["joined"]);
+});

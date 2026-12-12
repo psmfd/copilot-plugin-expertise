@@ -340,6 +340,15 @@ exclusion. Both profiles were restored and both services stopped.
 Verify checks and review status on the documentation commit before merge.
 Merge and production activation require separate approval.
 
+**[Final review of dc8a496](https://github.com/psmfd/copilot-plugin-expertise/pull/12#discussion_r4898754279).**
+The remaining search issue reproduced with a spacing mark between terms.
+Query extraction now splits at separator marks while retaining the combining
+diacritics handled by the default FTS5 tokenizer. The
+[search regression](../tests/service-search-index.test.mjs) covers spacing,
+enclosing and nonspacing marks. The [pinned proxy test](../tests/service-native-integration.test.mjs)
+exercises the corrected query through the registered handler. This service
+change followed the host runs and leaves the adapter and probe unchanged.
+
 ## M3: Implement protected runtime and installation
 
 Add a real service entry point (`service/main.mjs`), protected configuration
