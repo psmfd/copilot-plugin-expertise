@@ -11,16 +11,7 @@ import { createPinnedAdapterClient } from "../service/adapter-client.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
-async function serve(directory) {
-  const { DatabaseSync } = await import("node:sqlite");
-  const { createAdapterCredential } = await import("../service/adapter-auth.mjs");
-  const { createCompanionService } = await import("../service/companion.mjs");
-  const { createDraftStore } = await import("../service/draft-store.mjs");
-  const { createSearchIndex } = await import("../service/search-index.mjs");
-  const { candidate } = await import("./fixtures/expertise-candidates.mjs");
-  mkdirSync(directory, { mode: 0o700 });
-  const privateDirectory = join(directory, "private");
-  mkdirSync(privateDirectory, { mode: 0o700 });
+export function qualificationIdentities(privateDirectory) {
   const caKey = join(privateDirectory, "ca.key");
   const caCert = join(privateDirectory, "ca.crt");
   execFileSync("openssl", [
@@ -43,16 +34,31 @@ async function serve(directory) {
   }
   const tls = identity("service", "1");
   const other = identity("other", "2");
+  return { tls, other };
+}
+
+async function serve(directory) {
+  const { DatabaseSync } = await import("node:sqlite");
+  const { createAdapterCredential } = await import("../service/adapter-auth.mjs");
+  const { createCompanionService } = await import("../service/companion.mjs");
+  const { createQualificationDraftStore } = await import("./qualification-drafts.mjs");
+  const { createSearchIndex } = await import("../service/search-index.mjs");
+  const { candidate } = await import("./fixtures/expertise-candidates.mjs");
+  mkdirSync(directory, { mode: 0o700 });
+  const privateDirectory = join(directory, "private");
+  mkdirSync(privateDirectory, { mode: 0o700 });
+  const { tls, other } = qualificationIdentities(privateDirectory);
   const writer = createAdapterCredential(["expertise:search", "expertise:stage"]);
   const reader = createAdapterCredential(["expertise:search"]);
   const db = new DatabaseSync(":memory:");
-  createDraftStore(db);
   const index = createSearchIndex(db);
   index.replaceGeneration([{
     id: "synthetic-approved", collection: "expertise", state: "approved",
     title: "cedarvalve", body: "Synthetic approved expertise.", metadata: {}, source: "synthetic fixture",
   }], null);
-  const service = createCompanionService({ db, tls, credentialRecords: [writer.record, reader.record] });
+  const service = createCompanionService({
+    db, tls, credentialRecords: [writer.record, reader.record],
+  }, createQualificationDraftStore);
   const port = await service.listen();
   try {
     const workspace = join(directory, "workspace");
@@ -169,20 +175,21 @@ export async function runProbe({ configurationPath, configuration, proxyUrl, cli
   assert.deepEqual(approved.results.map((entry) => entry.id), ["synthetic-approved"]);
   report("APPROVED_SEARCH_PASS");
   const draft = { idempotencyKey: randomUUID(), candidate: configuration.candidate };
-  const staged = await client.invoke("stage", draft);
+  const stage = (target, request) => target.invoke("stage", { qualification: request });
+  const staged = await stage(client, draft);
   assert.equal(staged.status, "staged");
   assert.equal((await client.invoke("search", { query: "quartzharbor", mode: "keyword" })).results.length, 0);
   assert.equal((await client.invoke("read", { id: staged.draftId })).status, "not-found");
   report("FORM_B_STAGE_AND_PENDING_ISOLATION_PASS");
   const connection = { port: configuration.port, certificate: configuration.certificate, proxyUrl };
   const readOnly = createPinnedAdapterClient({ ...connection, credential: configuration.readCredential });
-  assert.equal((await readOnly.invoke("stage", draft)).status, "unauthorized");
+  assert.equal((await stage(readOnly, draft)).status, "unauthorized");
   const unknown = createPinnedAdapterClient({ ...connection, credential: configuration.unknownCredential });
   assert.equal((await unknown.invoke("search", { query: "cedarvalve" })).status, "unauthorized");
   for (const operation of ["review", "approve", "publish"]) {
     await assert.rejects(client.invoke(operation, {}), /Invalid adapter request/);
   }
-  const invalid = await client.invoke("stage", {
+  const invalid = await stage(client, {
     ...draft, idempotencyKey: randomUUID(), candidate: { ...configuration.candidate, approved: true },
   });
   assert.equal(invalid.status, "invalid-request");

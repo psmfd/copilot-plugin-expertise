@@ -6,6 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 
 import { createDraftStore } from "../service/draft-store.mjs";
+import { createQualificationDraftStore } from "./qualification-drafts.mjs";
 import { candidate, secretCanaries } from "./fixtures/expertise-candidates.mjs";
 
 const key = "00000000-0000-4000-8000-000000000001";
@@ -119,4 +120,22 @@ test("draft policy rejects invalid limits and defaults to half the shared capaci
     assert.equal(store.stage(request({ idempotencyKey }), adapter).status, "staged");
   }
   assert.equal(store.stage(request({ idempotencyKey: otherAdapter.id }), adapter).status, "capacity-exceeded");
+});
+
+test("probe envelopes fail closed outside qualification and never consume a writer slot", (t) => {
+  const { db, store } = fixture(t);
+  const synthetic = createQualificationDraftStore(db, { maxDrafts: 1 });
+  const envelope = (extra = {}) => Buffer.from(JSON.stringify({
+    qualification: { candidate, idempotencyKey: key }, ...extra,
+  }));
+  assert.equal(store.stage(envelope(), adapter).status, "invalid-request");
+  assert.equal(synthetic.stage(envelope({ candidate, idempotencyKey: key }), adapter).status, "invalid-request");
+  assert.equal(synthetic.stage(envelope(), adapter).status, "staged");
+  assert.equal(db.prepare("SELECT count(*) AS n FROM expertise_drafts").get().n, 0);
+  const receipt = synthetic.stage(request(), adapter);
+  assert.equal(receipt.status, "staged");
+  const probe = synthetic.stage(envelope(), adapter);
+  assert.equal(probe.status, "staged");
+  assert.notEqual(probe.draftId, receipt.draftId);
+  assert.deepEqual(store.stage(request(), adapter), receipt);
 });

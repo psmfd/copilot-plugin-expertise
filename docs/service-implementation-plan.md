@@ -250,14 +250,23 @@ test evidence here for findings without a separate inline thread.
 | Finding | Status | Change and acceptance test |
 | --- | --- | --- |
 | A1. Client identity | Verified | Bind the probe and its cache to the operational endpoint, exact TLS pin, adapter credential and proxy. Reject mismatches before writes. Retain independent policy and process evidence. |
-| A2. Probe writes | Open | Isolate disposable probe drafts from the operational queue while preserving A1. Inject failures after staging and verify the operational queue is unchanged. Require explicit requalification after recovery. Expose no cleanup tool. |
+| A2. Probe writes | Verified | Isolate disposable probe drafts from the operational queue while preserving A1. Inject failures after staging and verify the operational queue is unchanged. Require explicit requalification after recovery. Expose no cleanup tool. |
 | A3. Shared capacity | Verified | Add configurable per-adapter admission limits alongside the global bound in the same transaction. Verify another adapter can still stage and existing retries succeed at capacity. Leave administrative recovery to the protected operator milestones. |
 
-**A1, 2026-12-12.** [Binding tests](../tests/service-config.test.mjs)
+**A1, 2026-12-12 ([2800dbf](https://github.com/psmfd/copilot-plugin-expertise/commit/2800dbfa21fc5c93de035f0afe62359f83e126e2)).** [Binding tests](../tests/service-config.test.mjs)
 exercise different ports, certificates, credentials and proxy settings.
 [Callback tests](../tests/native-qualification.test.mjs) verify that initial
 mismatches prevent the probe and cached passes are invalidated until restart.
 Node 24 passed 148 tests. Independent host checks remain in Phase 4.
+
+**A2, 2026-12-12.** The [proxy integration](../tests/service-native-integration.test.mjs)
+reproduced a leftover draft after an interrupted probe. With the
+[disposable store](../tests/qualification-drafts.mjs), failures after staging
+and after pin verification leave every operational row unchanged. The
+[store tests](../tests/service-draft-store.test.mjs) verify rejection by
+ordinary services and independent capacity and receipts. See the
+[qualification procedure](companion-service.md) for the separate native
+pending checks. Node 24 passed 149 tests.
 
 **A3, 2026-12-12 ([16169a2](https://github.com/psmfd/copilot-plugin-expertise/commit/16169a2cf7d3287cd1e3d004d5154247c19e4875)).** [Draft store tests](../tests/service-draft-store.test.mjs)
 and the [pinned proxy integration](../tests/service-native-integration.test.mjs)
@@ -475,7 +484,8 @@ make private workstation artifacts the only evidence for a Done milestone.
 | 2026-12-11 | Verified M2 for review against `dev` | Node 24 `node --test tests/*.test.mjs` passed 126 tests with a trusted Python interpreter. Includes [entry selection](../tests/service-entry.test.mjs), [transport](../tests/service-adapter-client.test.mjs), [native handlers](../tests/service-native-integration.test.mjs) and [synthetic search](../tests/search.test.mjs). |
 | 2026-12-11 | Approved the [PR #12 remediation plan](#pr-12-remediation-plan) | Hold merge. Resolved finding 4 with the documented proxy contract and eight constructor checks. Nine inline threads and three distinct architecture fixes remain open. |
 | 2026-12-11 | Verified [Phase 1](#1-validation-and-persistence) on Node 24 | Six accepted findings fixed and the disputed proxy policy covered. All 132 tests passed. Phases 2–4 remained open at that point. |
-| 2026-12-11 | Verified [Phase 2](#2-bounded-search-and-provider-recovery) | Ranked retrieval, escaped output including A4 and provider cancellation passed. See [PR #12 commits](https://github.com/psmfd/copilot-plugin-expertise/pull/12/commits) and the linked threads for evidence. Phases 3 and 4 remain open. |
+| 2026-12-11 | Verified [Phase 2](#2-bounded-search-and-provider-recovery) | Ranked retrieval, escaped output including A4 and provider cancellation passed. See [PR #12 commits](https://github.com/psmfd/copilot-plugin-expertise/pull/12/commits) and the linked threads for evidence. Phases 3 and 4 remained open at that point. |
+| 2026-12-12 | Verified [Phase 3](#3-qualification-integrity-and-draft-admission) | A1–A3 passed synthetic tests on [PR #12](https://github.com/psmfd/copilot-plugin-expertise/pull/12/commits). Phase 4 host checks require renewed approval. |
 
 The CLI regression checks compared registration and refusal behavior.
 Positive fixture retrieval was tested by the synthetic search suite. The

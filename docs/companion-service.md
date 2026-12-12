@@ -387,6 +387,15 @@ after it and before reusing a pass. A failed check or probe disables the
 registered tools until an explicit restart and successful requalification.
 Negative controls vary only the tested inputs and use the same destination
 and proxy. These checks do not attest the host's effective sandbox policy.
+Only the [synthetic launcher](../tests/service-proxy-qualification.mjs)
+installs the [qualification draft store](../tests/qualification-drafts.mjs).
+Probe stages use a dedicated envelope on the same authenticated connection
+path. Each runs Form B validation and insertion in a fresh in-memory database
+that closes before the response, even on failure. Ordinary services reject
+the envelope. No cleanup tool or additional credential is exposed.
+Because the probe row has already been discarded, verify pending isolation
+and replay separately with an ordinary synthetic draft in the steps below.
+
 Check native events independently of the assistant's summary.
 
 1. Search for `cedarvalve` in keyword mode and read `synthetic-approved`.

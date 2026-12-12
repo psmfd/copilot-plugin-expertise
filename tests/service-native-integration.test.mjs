@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
@@ -12,26 +11,18 @@ import { createAdapterCredential } from "../service/adapter-auth.mjs";
 import { createPinnedAdapterClient } from "../service/adapter-client.mjs";
 import { createCompanionService } from "../service/companion.mjs";
 import { createSearchIndex } from "../service/search-index.mjs";
+import { createQualificationDraftStore } from "./qualification-drafts.mjs";
+import { qualificationIdentities, runProbe } from "./service-proxy-qualification.mjs";
 import { candidate } from "./fixtures/expertise-candidates.mjs";
 
 test("registered handlers use pinned proxy transport and isolate staged drafts", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "expertise-native-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const makeIdentity = (name) => {
-    const key = join(dir, `${name}.key`);
-    const cert = join(dir, `${name}.crt`);
-    execFileSync("openssl", [
-      "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
-      "-subj", "/CN=localhost", "-keyout", key, "-out", cert,
-    ], { stdio: "ignore" });
-    return { key: readFileSync(key), cert: readFileSync(cert, "utf8") };
-  };
-  const tls = makeIdentity("service");
-  const wrong = makeIdentity("wrong");
+  const { tls, other: wrong } = qualificationIdentities(dir);
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());
   createSearchIndex(db).replaceGeneration([{
-    id: "approved", collection: "expertise", state: "approved",
+    id: "synthetic-approved", collection: "expertise", state: "approved",
     title: "cedarvalve", body: "Synthetic approved expertise.", metadata: {}, source: "fixture",
   }, ...Array.from({ length: 6 }, (_, i) => ({
     id: `code-${i}`, collection: "expertise", state: "approved",
@@ -45,7 +36,7 @@ test("registered handlers use pinned proxy transport and isolate staged drafts",
     /Shared draft capacity/);
   const service = createCompanionService({
     db, tls, credentialRecords, draftPolicy: { maxDrafts: 3, maxDraftsPerAdapter: 1 },
-  });
+  }, createQualificationDraftStore);
   const port = await service.listen();
   t.after(() => service.close());
   const proxy = createServer();
@@ -77,7 +68,7 @@ test("registered handlers use pinned proxy transport and isolate staged drafts",
   const definitions = createServiceToolDefinitions(client(writer.credential));
   const call = (name, args) => definitions.find((tool) => tool.name === name).handler(args);
   assert.match(await call("expertise_search", { query: "cedarvalve", mode: "keyword" }), /cedarvalve/);
-  assert.match(await call("expertise_read", { id: "approved" }), /Synthetic approved expertise/);
+  assert.match(await call("expertise_read", { id: "synthetic-approved" }), /Synthetic approved expertise/);
   const markup = await call("expertise_search", { query: "markup", mode: "keyword", limit: 6 });
   const encoded = markup.split("\n")[2];
   assert.ok(Buffer.byteLength(encoded) <= 24_000);
@@ -85,10 +76,27 @@ test("registered handlers use pinned proxy transport and isolate staged drafts",
   const bounded = JSON.parse(encoded);
   assert.deepEqual(bounded.notices, ["results_truncated"]);
   assert.deepEqual(bounded.results.map(({ id }) => id), ["code-0", "code-1", "code-2", "code-3"]);
+  const queue = () => db.prepare("SELECT * FROM expertise_drafts ORDER BY draft_id").all();
+  const interruptProbe = async (at) => {
+    const before = queue();
+    await assert.rejects(runProbe({
+      client: client(writer.credential), proxyUrl,
+      configuration: {
+        port, certificate: tls.cert, wrongCertificate: wrong.cert,
+        readCredential: reader.credential, unknownCredential: createAdapterCredential(["expertise:search"]).credential,
+        candidate: { ...candidate, title: "quartzharbor" },
+      },
+    }, (marker) => {
+      if (marker === at) throw new Error("Injected qualification failure");
+    }), /Injected qualification failure/);
+    assert.deepEqual(queue(), before);
+  };
+  await interruptProbe("FORM_B_STAGE_AND_PENDING_ISOLATION_PASS");
   const draft = { ...candidate, title: "quartzharbor" };
   const first = await call("expertise_stage_draft", { candidate: draft });
   const key = /retry key ([a-f0-9-]{36})/.exec(first)?.[1];
   assert.ok(key);
+  await interruptProbe("TLS_PIN_PASS");
   assert.equal(await call("expertise_stage_draft", { candidate: draft, idempotencyKey: key }), first);
   const overLimit = await call("expertise_stage_draft", { candidate: draft });
   assert.equal(overLimit.resultType, "failure");
