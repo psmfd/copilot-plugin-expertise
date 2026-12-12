@@ -31,6 +31,12 @@ unavailable. The model, tokenizer, dimensions and pipeline version must be
 bound to the index generation so incompatible embeddings cannot be mixed.
 Search results are untrusted advisory content. A host adapter must apply the
 existing bounded hygiene envelope before forwarding them to a model.
+The service budgets 17,950 UTF-8 bytes of JSON plus room for a truncation
+notice within 18,000 bytes. Both the service and native adapter enforce
+24,000 UTF-8 bytes for the JSON after escaping literal `<` characters.
+Search preserves the highest-ranked whole hits that fit both budgets,
+including `results_truncated` when hits are omitted. The adapter independently
+refuses oversized advisory JSON. The nonce delimiters surround that JSON.
 Approved records can be read in bounded pages, separately for the Markdown
 body and the remaining Form B fields as JSON. The content hash binds later
 pages to the same record; a changed record requires the reader to restart.

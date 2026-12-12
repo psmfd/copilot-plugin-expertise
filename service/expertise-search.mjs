@@ -1,3 +1,5 @@
+import { encodeAdvisory } from "./advisory-output.mjs";
+
 function publicResults(result) {
   const response = {
     status: "ok",
@@ -15,9 +17,12 @@ function publicResults(result) {
       source: Array.from(source).slice(0, 300).join(""),
       score,
     });
-    if (Buffer.byteLength(JSON.stringify(response), "utf8") > 17_950) {
+    if (Buffer.byteLength(JSON.stringify(response), "utf8") > 17_950 || encodeAdvisory(response) === null) {
       response.results.pop();
+      // The service reserves 50 bytes for the notice. It must also fit
+      // after escaping, even when the previous hit filled the native budget.
       response.notices.push("results_truncated");
+      while (response.results.length && encodeAdvisory(response) === null) response.results.pop();
       break;
     }
   }

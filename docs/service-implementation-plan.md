@@ -211,11 +211,17 @@ address families, rejecting omitted ports, 80 and 0 and accepting 8080.
 
 | Thread | Status | Change and acceptance test |
 | --- | --- | --- |
-| [2. Escaped output](https://github.com/psmfd/copilot-plugin-expertise/pull/12#discussion_r4896148409) and A4 | Open | Budget escaped UTF-8 JSON within the native 24,000-byte limit and retain the service limit. Keep escaping, return ranked hits that fit and report truncation. Cover code-heavy and multibyte records. |
+| [2. Escaped output](https://github.com/psmfd/copilot-plugin-expertise/pull/12#discussion_r4896148409) and A4 | Verified | Budget escaped UTF-8 JSON within the native 24,000-byte limit and retain the service limit. Keep escaping, return ranked hits that fit and report truncation. Cover code-heavy and multibyte records. |
 | [5. Embedding deadline](https://github.com/psmfd/copilot-plugin-expertise/pull/12#discussion_r4896148416) | Open | Cancel timed-out work at the provider boundary. Release the slot only after termination or cancellation acknowledgement. Verify bounded fallback, semantic refusal, later recovery and no overlap. |
 | [9. Search memory](https://github.com/psmfd/copilot-plugin-expertise/pull/12#discussion_r4896148440) | Verified | Rank IDs and scores before fetching winning text in the same SQLite read transaction. Compare keyword, semantic, best-chunk and fused rankings, tie ordering and memory on a broad synthetic query. |
 
-**Search memory, 2026-12-11.** Node 24 passed 135 tests including
+**Advisory budgets, 2026-12-11.** Finding 2 and A4 share one encoder.
+The six-hit code-heavy regression returned four complete ranked hits and
+a truncation notice through the pinned proxy. Tests cover the exact native
+boundary, notice overhead, fallback metadata, multibyte content and
+independent native refusal. Node 24 passed 138 tests.
+
+**Search memory, 2026-12-11 ([926f10d](https://github.com/psmfd/copilot-plugin-expertise/commit/926f10d50e8b8c294e8e473d5c0dc46480036c81)).** Node 24 passed 135 tests including
 [body-read counting, hybrid ordering, WAL replacement and corruption checks](../tests/service-search-index.test.mjs).
 A local macOS comparison against `baa71d0` used fresh processes and one
 disk-backed synthetic index of 1,024 matching records with 128 KiB bodies

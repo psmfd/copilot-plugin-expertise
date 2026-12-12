@@ -87,3 +87,14 @@ test("reports semantic-only and stale-read failures without private diagnostics"
     textResultForLlm: "The expertise record changed. Restart the read from the first page.", resultType: "failure",
   });
 });
+
+test("native advisory checks escaped UTF-8 bytes at the exact limit", async () => {
+  const result = { status: "ok", results: [{ excerpt: "🧪<" }] };
+  const tools = createServiceTools({ invoke: async () => result });
+  const size = Buffer.byteLength(JSON.stringify(result).replaceAll("<", "\\u003c"));
+  result.results[0].excerpt += "x".repeat(24_000 - size);
+  const output = await tools.search({ query: "test" });
+  assert.deepEqual(JSON.parse(output.split("\n")[2]), result);
+  result.results[0].excerpt += "x";
+  assert.equal((await tools.search({ query: "test" })).resultType, "failure");
+});

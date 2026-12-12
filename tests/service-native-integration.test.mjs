@@ -33,7 +33,10 @@ test("registered handlers use pinned proxy transport and isolate staged drafts",
   createSearchIndex(db).replaceGeneration([{
     id: "approved", collection: "expertise", state: "approved",
     title: "cedarvalve", body: "Synthetic approved expertise.", metadata: {}, source: "fixture",
-  }], null);
+  }, ...Array.from({ length: 6 }, (_, i) => ({
+    id: `code-${i}`, collection: "expertise", state: "approved",
+    title: "markup" + "<".repeat(294), body: "<".repeat(320), source: "<".repeat(300),
+  }))], null);
   const writer = createAdapterCredential(["expertise:search", "expertise:stage"]);
   const reader = createAdapterCredential(["expertise:search"]);
   const service = createCompanionService({ db, tls, credentialRecords: [writer.record, reader.record] });
@@ -69,6 +72,13 @@ test("registered handlers use pinned proxy transport and isolate staged drafts",
   const call = (name, args) => definitions.find((tool) => tool.name === name).handler(args);
   assert.match(await call("expertise_search", { query: "cedarvalve", mode: "keyword" }), /cedarvalve/);
   assert.match(await call("expertise_read", { id: "approved" }), /Synthetic approved expertise/);
+  const markup = await call("expertise_search", { query: "markup", mode: "keyword", limit: 6 });
+  const encoded = markup.split("\n")[2];
+  assert.ok(Buffer.byteLength(encoded) <= 24_000);
+  assert.ok(!encoded.includes("<"));
+  const bounded = JSON.parse(encoded);
+  assert.deepEqual(bounded.notices, ["results_truncated"]);
+  assert.deepEqual(bounded.results.map(({ id }) => id), ["code-0", "code-1", "code-2", "code-3"]);
   const draft = { ...candidate, title: "quartzharbor" };
   const first = await call("expertise_stage_draft", { candidate: draft });
   const key = /retry key ([a-f0-9-]{36})/.exec(first)?.[1];

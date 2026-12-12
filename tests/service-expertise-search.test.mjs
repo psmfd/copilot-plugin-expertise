@@ -120,3 +120,44 @@ test("a foreign model with different dimensions reports semantic_model_mismatch"
   assert.deepEqual(hybrid.results.map(({ id }) => id), ["safe"]);
   assert.deepEqual(await search("semantic"), { status: "semantic-unavailable" });
 });
+
+test("code-heavy results keep the largest escaped prefix and fallback notices", async () => {
+  const rows = Array.from({ length: 6 }, (_, id) => ({
+    id: String(id), title: "<".repeat(300), body: "<".repeat(320), source: "<".repeat(300), score: 1,
+  }));
+  const search = createExpertiseSearch({
+    search: () => ({
+      requestedMode: "hybrid", mode: "keyword", notices: ["semantic_unavailable", "keyword_fallback"],
+      semanticCoverage: { indexed: 0, total: 6 }, results: rows,
+    }),
+  });
+  const response = await search({ query: "test", mode: "hybrid" });
+  assert.deepEqual(response.results.map(({ id }) => id), ["0", "1", "2", "3"]);
+  assert.deepEqual(response.notices, ["semantic_unavailable", "keyword_fallback", "results_truncated"]);
+  assert.ok(Buffer.byteLength(JSON.stringify(response).replaceAll("<", "\\u003c")) <= 24_000);
+  assert.equal(response.results[3].excerpt, "<".repeat(320));
+});
+
+test("truncation notice fits even when it displaces the last otherwise fitting hit", async () => {
+  const rows = Array.from({ length: 5 }, (_, id) => ({
+    id: String(id), title: "<".repeat(300), body: "<".repeat(320), source: "<".repeat(300), score: 1,
+  }));
+  const search = createExpertiseSearch({
+    search: () => ({ requestedMode: "keyword", mode: "keyword", notices: [],
+      semanticCoverage: { indexed: 0, total: 6 }, results: rows }),
+  });
+  const request = { query: "test", mode: "keyword" };
+  const size = (value) => Buffer.byteLength(JSON.stringify(value).replaceAll("<", "\\u003c"));
+  const last = rows[4];
+  last.title = last.body = last.source = "x";
+  const remaining = 24_000 - size(await search(request));
+  last.body += "<".repeat(Math.floor(remaining / 6)) + "x".repeat(remaining % 6);
+  const full = await search(request);
+  assert.equal(size(full), 24_000);
+  assert.deepEqual(full.notices, []);
+  rows.push({ ...rows[0], id: "5" });
+  const reduced = await search(request);
+  assert.equal(reduced.results.length, 4);
+  assert.deepEqual(reduced.notices, ["results_truncated"]);
+  assert.ok(size(reduced) <= 24_000);
+});
