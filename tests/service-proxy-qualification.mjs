@@ -160,6 +160,10 @@ export async function probe(configurationPath, explicitProxy, report = console.l
     process.env.HTTP_PROXY ?? process.env.http_proxy;
   if (!proxyUrl) throw Object.assign(new Error(), { code: "PROXY_UNAVAILABLE" });
   const client = createPinnedAdapterClient({ ...configuration, proxyUrl });
+  return runProbe({ configurationPath, configuration, proxyUrl, client }, report);
+}
+
+export async function runProbe({ configurationPath, configuration, proxyUrl, client }, report) {
   const approved = await client.invoke("search", { query: "cedarvalve", mode: "keyword" });
   assert.equal(approved.status, "ok");
   assert.deepEqual(approved.results.map((entry) => entry.id), ["synthetic-approved"]);
@@ -170,9 +174,10 @@ export async function probe(configurationPath, explicitProxy, report = console.l
   assert.equal((await client.invoke("search", { query: "quartzharbor", mode: "keyword" })).results.length, 0);
   assert.equal((await client.invoke("read", { id: staged.draftId })).status, "not-found");
   report("FORM_B_STAGE_AND_PENDING_ISOLATION_PASS");
-  const readOnly = createPinnedAdapterClient({ ...configuration, proxyUrl, credential: configuration.readCredential });
+  const connection = { port: configuration.port, certificate: configuration.certificate, proxyUrl };
+  const readOnly = createPinnedAdapterClient({ ...connection, credential: configuration.readCredential });
   assert.equal((await readOnly.invoke("stage", draft)).status, "unauthorized");
-  const unknown = createPinnedAdapterClient({ ...configuration, proxyUrl, credential: configuration.unknownCredential });
+  const unknown = createPinnedAdapterClient({ ...connection, credential: configuration.unknownCredential });
   assert.equal((await unknown.invoke("search", { query: "cedarvalve" })).status, "unauthorized");
   for (const operation of ["review", "approve", "publish"]) {
     await assert.rejects(client.invoke(operation, {}), /Invalid adapter request/);
@@ -183,7 +188,7 @@ export async function probe(configurationPath, explicitProxy, report = console.l
   assert.equal(invalid.status, "invalid-request");
   report("UNAUTHORIZED_OPERATIONS_PASS");
   const wrongPin = createPinnedAdapterClient({
-    ...configuration, proxyUrl, certificate: configuration.wrongCertificate,
+    ...connection, credential: configuration.unknownCredential, certificate: configuration.wrongCertificate,
   });
   await assert.rejects(wrongPin.invoke("search", { query: "cedarvalve" }), { code: "SERVICE_CERTIFICATE_MISMATCH" });
   report("TLS_PIN_PASS");

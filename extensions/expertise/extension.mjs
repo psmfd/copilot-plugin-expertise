@@ -1,7 +1,6 @@
 import { search } from "./search.mjs";
 import { syntheticServiceClient } from "./service-config.mjs";
 import { createServiceToolDefinitions } from "./service-tools.mjs";
-import { dirname, join } from "node:path";
 
 if (Object.hasOwn(process.env, "COPILOT_EXPERTISE_SYNTHETIC_CONFIG")) {
   const client = await syntheticServiceClient(process.env.COPILOT_EXPERTISE_SYNTHETIC_CONFIG);
@@ -9,13 +8,8 @@ if (Object.hasOwn(process.env, "COPILOT_EXPERTISE_SYNTHETIC_CONFIG")) {
   let definitions = createServiceToolDefinitions(client);
   if (process.env.COPILOT_EXPERTISE_SYNTHETIC_QUALIFY === "1") {
     const { withNativeQualification } = await import("./native-qualification.mjs");
-    const { probe } = await import("../../tests/service-proxy-qualification.mjs");
-    const fixture = join(dirname(process.env.COPILOT_EXPERTISE_SYNTHETIC_CONFIG), "workspace", "runtime.json");
-    definitions = withNativeQualification(definitions, async () => {
-      const markers = [];
-      await probe(fixture, undefined, (marker) => markers.push(marker));
-      return markers;
-    });
+    const { runProbe } = await import("../../tests/service-proxy-qualification.mjs");
+    definitions = withNativeQualification(definitions, client, runProbe);
   }
   await joinSession({ tools: { definitions } });
 } else {

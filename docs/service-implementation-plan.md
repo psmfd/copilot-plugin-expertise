@@ -249,11 +249,17 @@ test evidence here for findings without a separate inline thread.
 
 | Finding | Status | Change and acceptance test |
 | --- | --- | --- |
-| A1. Client identity | Open | Bind the probe and its cache to the operational endpoint, exact TLS pin, adapter credential and proxy. Reject mismatches before writes. Retain independent policy and process evidence. |
+| A1. Client identity | Verified | Bind the probe and its cache to the operational endpoint, exact TLS pin, adapter credential and proxy. Reject mismatches before writes. Retain independent policy and process evidence. |
 | A2. Probe writes | Open | Isolate disposable probe drafts from the operational queue while preserving A1. Inject failures after staging and verify the operational queue is unchanged. Require explicit requalification after recovery. Expose no cleanup tool. |
 | A3. Shared capacity | Verified | Add configurable per-adapter admission limits alongside the global bound in the same transaction. Verify another adapter can still stage and existing retries succeed at capacity. Leave administrative recovery to the protected operator milestones. |
 
-**A3, 2026-12-12.** [Draft store tests](../tests/service-draft-store.test.mjs)
+**A1, 2026-12-12.** [Binding tests](../tests/service-config.test.mjs)
+exercise different ports, certificates, credentials and proxy settings.
+[Callback tests](../tests/native-qualification.test.mjs) verify that initial
+mismatches prevent the probe and cached passes are invalidated until restart.
+Node 24 passed 148 tests. Independent host checks remain in Phase 4.
+
+**A3, 2026-12-12 ([16169a2](https://github.com/psmfd/copilot-plugin-expertise/commit/16169a2cf7d3287cd1e3d004d5154247c19e4875)).** [Draft store tests](../tests/service-draft-store.test.mjs)
 and the [pinned proxy integration](../tests/service-native-integration.test.mjs)
 verify independent admission for two writers, global refusal, conflict handling
 and replay at capacity. Node 24 passed 146 tests. The [admission policy](companion-service.md#draft-admission)

@@ -379,7 +379,14 @@ main IPC socket fits within 103 bytes.
 Start the host with the descriptor and qualification variables documented
 in the [README](../README.md). Register the plugin root. Check that all
 three native tools are present and inspect the actual tool inventory.
-The first callback runs the probe and later calls reuse its result.
+The first callback uses the operational client for positive probe calls.
+The operator descriptor and workspace runtime must agree with the client's
+port, certificate and writer credential. The selected host proxy must
+remain unchanged. The provider checks these bindings before the probe,
+after it and before reusing a pass. A failed check or probe disables the
+registered tools until an explicit restart and successful requalification.
+Negative controls vary only the tested inputs and use the same destination
+and proxy. These checks do not attest the host's effective sandbox policy.
 Check native events independently of the assistant's summary.
 
 1. Search for `cedarvalve` in keyword mode and read `synthetic-approved`.

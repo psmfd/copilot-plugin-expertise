@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { syntheticServiceClient } from "../extensions/expertise/service-config.mjs";
 
-test("synthetic configuration requires a private descriptor and current loopback proxy", async (t) => {
+function fixture(t) {
   const dir = mkdtempSync(join(realpathSync(tmpdir()), "expertise-config-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const cert = join(dir, "cert");
@@ -19,6 +19,11 @@ test("synthetic configuration requires a private descriptor and current loopback
     credential: `${"0".repeat(8)}-0000-4000-8000-000000000001.${"A".repeat(43)}` };
   writeFileSync(path, JSON.stringify(descriptor), { mode: 0o600 });
   const environment = { HTTPS_PROXY: "http://127.0.0.1:1234" };
+  return { dir, descriptor, environment, path };
+}
+
+test("synthetic configuration requires a private descriptor and current loopback proxy", async (t) => {
+  const { dir, descriptor, environment, path } = fixture(t);
   assert.equal(typeof (await syntheticServiceClient(path, environment)).invoke, "function");
   await assert.rejects(syntheticServiceClient(path, {}), /configuration unavailable/);
   await assert.rejects(syntheticServiceClient(path, { HTTPS_PROXY: "http://example.org:1234" }), /configuration unavailable/);
@@ -45,4 +50,32 @@ test("rejects a private FIFO without waiting for a writer", { skip: process.plat
     await assert.rejects(syntheticServiceClient(process.argv[2], { HTTPS_PROXY: "http://127.0.0.1:8080" }),
       /configuration unavailable/);
   `, moduleUrl.href, fifo], { timeout: 3000, killSignal: "SIGKILL" });
+});
+
+test("qualification binds the original client, both descriptors and the selected proxy", async (t) => {
+  const { dir, descriptor, environment, path } = fixture(t);
+  const other = fixture(t).descriptor;
+  const client = await syntheticServiceClient(path, environment);
+  mkdirSync(join(dir, "workspace"), { mode: 0o700 });
+  const runtime = join(dir, "workspace", "runtime.json");
+  const put = (file, value) => writeFileSync(file, JSON.stringify(value), { mode: 0o600 });
+  put(runtime, descriptor);
+  const context = await client.qualificationContext();
+  assert.equal(context.client.invoke, client.invoke);
+  assert.equal(context.proxyUrl, environment.HTTPS_PROXY);
+  for (const change of [
+    { port: 12346 }, { certificate: other.certificate },
+    { credential: descriptor.credential.replace(/^0/, "1") }, { synthetic: false },
+  ]) {
+    put(runtime, { ...descriptor, ...change });
+    await assert.rejects(client.qualificationContext(), /configuration unavailable/);
+    put(path, { ...descriptor, ...change });
+    await assert.rejects(client.qualificationContext(), /configuration unavailable/);
+    put(path, descriptor);
+  }
+  put(runtime, descriptor);
+  environment.HTTPS_PROXY = "http://127.0.0.1:9999";
+  await assert.rejects(client.qualificationContext(), /configuration unavailable/);
+  delete environment.HTTPS_PROXY;
+  await assert.rejects(client.qualificationContext(), /configuration unavailable/);
 });
