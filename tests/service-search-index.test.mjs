@@ -328,3 +328,21 @@ test("semantic ranking rejects orphan chunks and corrupt nonwinning vectors", (t
   db.exec("DELETE FROM expertise_search_chunks; UPDATE expertise_search_docs SET vector = zeroblob(1) WHERE id = 'b'");
   assert.throws(search, /corrupt index vector/);
 });
+
+test("automatic rollback preserves the SQLite cause and the previous generation", (t) => {
+  const { db, index } = fixture();
+  t.after(() => db.close());
+  index.replaceGeneration([record("kept", "cedarvalve", "body")], null);
+  db.exec(`CREATE TRIGGER fail_insert BEFORE INSERT ON expertise_search_docs
+    BEGIN SELECT RAISE(ROLLBACK, 'synthetic insert failure'); END`);
+  assert.throws(() => index.replaceGeneration([record("lost", "other", "body")], null),
+    /synthetic insert failure/);
+  assert.deepEqual(ids(index.search({ query: "cedarvalve", mode: "keyword" })), ["kept"]);
+});
+
+test("keyword query preserves private-use characters indexed by unicode61", (t) => {
+  const { db, index } = fixture();
+  t.after(() => db.close());
+  index.replaceGeneration([record("private", "\uE000", "body")], null);
+  assert.deepEqual(ids(index.search({ query: "\uE000", mode: "keyword" })), ["private"]);
+});

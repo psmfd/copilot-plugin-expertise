@@ -85,7 +85,14 @@ function transaction(db, fn) {
     db.exec("RELEASE expertise_search_update");
     return result;
   } catch (error) {
-    db.exec("ROLLBACK TO expertise_search_update; RELEASE expertise_search_update");
+    // SQLite can roll back the whole transaction, removing the savepoint.
+    if (db.isTransaction) {
+      try {
+        db.exec("ROLLBACK TO expertise_search_update; RELEASE expertise_search_update");
+      } catch {
+        // Preserve the original failure if cleanup also fails.
+      }
+    }
     throw error;
   }
 }
@@ -217,7 +224,7 @@ export function createSearchIndex(db) {
     if ([...query].length > 2000 || /[\p{Cc}\p{Cs}]/u.test(query)) {
       throw new TypeError("invalid query");
     }
-    const terms = query.match(/[\p{L}\p{N}\p{M}_]+/gu) ?? [];
+    const terms = query.match(/[\p{L}\p{N}\p{M}\p{Co}_]+/gu) ?? [];
     const match = terms.map((term) => `"${term.replaceAll('"', '""')}"`).join(" OR ");
     const limit = request.limit === undefined ? 10 : request.limit;
     if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new TypeError("invalid limit");

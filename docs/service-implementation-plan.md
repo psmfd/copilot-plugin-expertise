@@ -304,8 +304,23 @@ The [post-remediation run](companion-service.md#post-remediation-evidence-on-mac
 covered the approved disposable CLI and VS Code profiles. CLI passed eight
 sandboxed calls with all eleven markers on the first search. The M1 and M2
 default refusals matched, the snapshot ownership check failed closed and
-all 26 VS Code default package files matched. VS Code service callbacks
-and CodeRabbit re-review remain open.
+all 26 VS Code default package files matched. The service-mode VS Code
+session expired before any native calls. All grants were restored and
+the new service fixtures removed.
+
+**[Full re-review](https://github.com/psmfd/copilot-plugin-expertise/pull/12#issuecomment-7651930659) of 816c80d.**
+Six additional inline findings were accepted. The first CLI result above
+predates the new marker and write check. Repeat CLI and VS Code service
+qualification with fresh approval before closing Phase 4.
+
+| Review thread | Remediation and verification |
+| --- | --- |
+| [Rollback](https://github.com/psmfd/copilot-plugin-expertise/pull/12#discussion_r4898602079) | Preserve the SQLite error after an automatic rollback. A trigger verifies the original failure and prior generation. |
+| [Tokenizer](https://github.com/psmfd/copilot-plugin-expertise/pull/12#discussion_r4898602082) | Preserve private-use query characters. Match a title containing only U+E000. |
+| [Pending isolation](https://github.com/psmfd/copilot-plugin-expertise/pull/12#discussion_r4898602086) | Report disposable staging alone. Verify a real pending row before and after native search and read in the same service database. |
+| [Descriptor binding](https://github.com/psmfd/copilot-plugin-expertise/pull/12#discussion_r4898602088) | Restore runtime before changing only the operator descriptor. Check recovery for each pair. |
+| [Write denial](https://github.com/psmfd/copilot-plugin-expertise/pull/12#discussion_r4898602089) | Use a non-truncating write-only open. A write-only canary must fail qualification and retain its contents. |
+| [Listener teardown](https://github.com/psmfd/copilot-plugin-expertise/pull/12#discussion_r4898602091) | Close sockets and listener on early failure and before testing refusal. |
 
 ## M3: Implement protected runtime and installation
 

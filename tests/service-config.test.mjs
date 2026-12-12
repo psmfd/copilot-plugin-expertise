@@ -69,11 +69,12 @@ test("qualification binds the original client, both descriptors and the selected
   ]) {
     put(runtime, { ...descriptor, ...change });
     await assert.rejects(client.qualificationContext(), /configuration unavailable/);
+    put(runtime, descriptor);
     put(path, { ...descriptor, ...change });
     await assert.rejects(client.qualificationContext(), /configuration unavailable/);
     put(path, descriptor);
+    await client.qualificationContext();
   }
-  put(runtime, descriptor);
   environment.HTTPS_PROXY = "http://127.0.0.1:9999";
   await assert.rejects(client.qualificationContext(), /configuration unavailable/);
   delete environment.HTTPS_PROXY;

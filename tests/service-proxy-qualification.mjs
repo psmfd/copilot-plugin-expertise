@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { closeSync, copyFileSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, constants, copyFileSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { createConnection } from "node:net";
 import { dirname, join, resolve } from "node:path";
@@ -116,7 +116,7 @@ export function requireDeniedFileAccess(path, operation) {
   let code;
   try {
     if (operation === "read") readFileSync(path);
-    else closeSync(openSync(path, "r+"));
+    else closeSync(openSync(path, constants.O_WRONLY));
   } catch (error) {
     code = error.code;
   }
@@ -178,9 +178,8 @@ export async function runProbe({ configurationPath, configuration, proxyUrl, cli
   const stage = (target, request) => target.invoke("stage", { qualification: request });
   const staged = await stage(client, draft);
   assert.equal(staged.status, "staged");
-  assert.equal((await client.invoke("search", { query: "quartzharbor", mode: "keyword" })).results.length, 0);
-  assert.equal((await client.invoke("read", { id: staged.draftId })).status, "not-found");
-  report("FORM_B_STAGE_AND_PENDING_ISOLATION_PASS");
+  // The disposable row is gone. Pending isolation requires an ordinary draft.
+  report("DISPOSABLE_FORM_B_STAGE_PASS");
   const connection = { port: configuration.port, certificate: configuration.certificate, proxyUrl };
   const readOnly = createPinnedAdapterClient({ ...connection, credential: configuration.readCredential });
   assert.equal((await stage(readOnly, draft)).status, "unauthorized");

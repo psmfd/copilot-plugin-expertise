@@ -393,6 +393,10 @@ Probe stages use a dedicated envelope on the same authenticated connection
 path. Each runs Form B validation and insertion in a fresh in-memory database
 that closes before the response, even on failure. Ordinary services reject
 the envelope. No cleanup tool or additional credential is exposed.
+The current marker is `DISPOSABLE_FORM_B_STAGE_PASS`. The earlier
+`FORM_B_STAGE_AND_PENDING_ISOLATION_PASS` in historical transcripts
+overstated what the disposable stage proved. The write denial control
+now opens the canary write-only without creating or truncating it.
 Because the probe row has already been discarded, verify pending isolation
 and replay separately with an ordinary synthetic draft in the steps below.
 
@@ -435,3 +439,10 @@ snapshot package also exposed only search and failed operator verification.
 VS Code 1.150.0 cached all 26 default package files byte-for-byte. This
 covers packaging and refusal behavior. Positive snapshot retrieval from
 an operator installation remains outside this run.
+
+
+The service-mode VS Code instance loaded the same package and applied
+the sandbox configuration. Its pre-warmed session expired before any
+native call. The launcher restored the isolated profile, stopped the
+service and the disposable fixtures were removed. Repeat both host runs
+on the revised probe before closing M2.
