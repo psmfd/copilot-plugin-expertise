@@ -1,14 +1,13 @@
 # Companion service implementation plan and progress
 
-Last updated: 2026-12-11.
+Last updated: 2026-12-12.
 
-**Approval status:** the user ratified M1 and ADR-004 on 2026-12-11; M1 is Done.
-M2-M7 remain unapproved. No privileged installation, additional host grants,
-new runtime dependencies, live-data migration, commits/pushes or production
-activation are authorized by this M1 approval.
+**Approval status** — M1 is complete. M2 passed initial qualification and
+is in [PR #12 remediation](#pr-12-remediation-plan). The user authorized the
+M2 commit, push and review PR against `dev`. M3–M7, live-data migration
+and production activation remain unapproved. Temporary synthetic host
+grants have been removed.
 
-The user separately authorized committing, pushing and publishing the M1
-documentation PR on 2026-12-11. That publication does not approve M2-M7.
 Review change: [M1 PR #11](https://github.com/psmfd/copilot-plugin-expertise/pull/11),
 targeting `dev` from `docs/service-production-contract`.
 
@@ -49,18 +48,17 @@ results nor Ubuntu CI qualify Debian or Windows.
 
 ## Current baseline
 
-This baseline records separate local service development and synthetic runs.
-The M1 documentation delivery does not include that service implementation,
-native wrapper or qualification harness. Inline source paths below identify
-unpublished development work, not capabilities supplied by this docs branch.
+The M2 delivery includes the synthetic service components, native adapter
+and qualification harness. Separate local work on review, publication and
+inference is outside this change.
 
 | Work | Status | Evidence and limitation |
 | --- | --- | --- |
-| Service foundation | In progress | Scoped auth, approved-only search/read, Form B staging/isolation, review/publication primitives and indexing exist under `service/`; protected installation, discovery and the independent review broker do not |
+| Service foundation | In progress | Scoped auth, approved-only search/read, Form B staging/isolation and indexing exist under `service/`; protected installation, discovery and the independent review broker do not |
 | Pinned CONNECT client | Done for synthetic transport | Local development tests in `tests/service-adapter-client.test.mjs`; end-to-end TLS, exact leaf pinning, bounded requests and no proxy-to-direct fallback |
 | Qualification controls | Done for synthetic transport | Local development tests in `tests/service-proxy-qualification.test.mjs` and [ADR-003](../adrs/003-verified-host-qualification.md) retain denied-host, denied-file and direct-network controls |
 | Actual macOS CLI and VS Code transport | Done in tested configurations | [Qualification record](companion-service.md#sandboxed-transport-qualification); full probes and independent policy evidence passed, temporary grants removed and fixtures stopped |
-| Native service tool registration | Pending | `extensions/expertise/service-tools.mjs` exists but is not wired; transport qualification does not qualify native callbacks |
+| Native service tool registration | Done for synthetic data | [Native qualification](companion-service.md#native-synthetic-qualification) passed in both macOS hosts. See the regression scope below. |
 | Production installation and activation | Not delivered; activation disabled | Separate identity, protected runtime, authenticated discovery, review authority, recovery and platform gates remain |
 
 The CLI qualification retained denied-destination built-in MCP startup
@@ -78,7 +76,7 @@ passed: implementation approval is still required.
 | ID | Milestone | Status | Prerequisites | Completion evidence |
 | --- | --- | --- | --- | --- |
 | M1 | Track scope and ratify production boundaries | Done | M1 execution and contract ratification approved | [#9 filed](https://github.com/psmfd/copilot-plugin-expertise/issues/9); [ADR-004 Accepted](../adrs/004-production-service-boundaries.md); user ratified 2026-12-11; [review PR #11](https://github.com/psmfd/copilot-plugin-expertise/pull/11) |
-| M2 | Wire opt-in native tools against synthetic data | Pending approval | M1; completed synthetic transport baseline | Not delivered |
+| M2 | Wire opt-in native tools against synthetic data | In progress | M1; completed synthetic transport baseline; M2 execution approval | Initial synthetic checks passed. [Review fixes and requalification](#pr-12-remediation-plan) are pending |
 | M3 | Implement protected runtime and installation | Pending approval | M1 | Not delivered |
 | M4 | Implement enrollment, discovery and rotation | Pending approval | M3 | Not delivered |
 | M5 | Implement independent review/publication authority | Pending approval | M3 | Not delivered |
@@ -122,7 +120,7 @@ those protections.
 contracts are documented. Platform authorization questions are identified as
 gates, not papered over by a prompt, nonce or shared desktop credential.
 This gate is met by the 2026-12-11 user ratification and accepted ADR-004.
-M2 requires its own subsequent execution approval.
+M2 was subsequently approved separately.
 
 **Document evidence:** on macOS, `git diff --check` passed; a read-only Node
 checks verified required ADR sections, Accepted status, the M1-only approval
@@ -130,6 +128,22 @@ boundary and local Markdown link targets. This is documentation
 evidence, not runtime, installation or host qualification.
 
 ## M2: Wire opt-in native tools against synthetic data
+
+Execution approved on 2026-12-11. Use an isolated worktree based on merged
+`dev`, preserving the existing local service-development checkout. Include
+only the reviewed service components and tests needed for the synthetic
+native integration. Existing service code was not delivered by M1.
+
+1. Establish host SDK and proxy compatibility without bypassing host policy.
+2. Implement opt-in synthetic configuration and native search, read and
+   staging tools, preserving the default and snapshot pilot.
+3. Validate Form B, idempotency, bounded advisory output and isolation.
+4. Qualify actual native callbacks and denial controls in both macOS hosts;
+   record effective policy and clean up temporary fixtures and permissions.
+
+If native host support is unavailable or policy-blocked, stop and discuss
+rather than substitute MCP or weaken sandboxing. Additional grants require
+separate approval. M2 does not authorize live data or production activation.
 
 Update `extensions/expertise/extension.mjs`, reuse/extend
 `extensions/expertise/service-tools.mjs`, add a trusted service-mode
@@ -152,6 +166,188 @@ access or assume domain rules isolate a port.
 drafts using native tools. Invalid/unauthorized operations fail, TLS pinning
 and sandbox denial controls remain effective, MCP is not required, and the
 default plugin/live pilot are unchanged.
+
+### PR 12 remediation plan
+
+**Approved 2026-12-11. Hold merge** of [PR #12](https://github.com/psmfd/copilot-plugin-expertise/pull/12)
+pending remediation and requalification. The [CodeRabbit review](https://github.com/psmfd/copilot-plugin-expertise/pull/12#pullrequestreview-6309559837)
+of `d785bf5` raised ten inline findings and four [architecture concerns](https://github.com/psmfd/copilot-plugin-expertise/pull/12#issuecomment-7641620555).
+Nine inline fixes and three distinct architecture fixes are accepted. A4
+duplicates finding 2. Finding 4 retains the existing contract. A1 and A2
+have the highest priority because they affect what a passing probe proves.
+
+#### 1. Validation and persistence
+
+**Verified on 2026-12-11** in the [Phase 1 change on PR #12](https://github.com/psmfd/copilot-plugin-expertise/pull/12/commits)
+(`fix(service): harden descriptor, credential and index validation`).
+Node 24 passed all 132 tests. The [FIFO test](../tests/service-config.test.mjs)
+timed out in a bounded child before the fix. The [scope tests](../tests/service-adapter-auth.test.mjs)
+and [index regressions](../tests/service-search-index.test.mjs) reproduced the
+invalid inputs. The [gateway test](../tests/service-expertise-search.test.mjs)
+now reports the model mismatch and preserves keyword results. In an isolated
+copy, forcing disk-backed staging to return unavailable passed the old
+[reopen test](../tests/service-draft-store.test.mjs) and failed the new one.
+The [port policy test](../tests/service-adapter-client.test.mjs) passed without
+changing proxy behavior. Phases 2–4 remained open at that point.
+
+| Thread | Status | Change and acceptance test |
+| --- | --- | --- |
+| [1. Descriptor FIFO](https://github.com/psmfd/copilot-plugin-expertise/pull/12#discussion_r4896148395) | Verified | Add nonblocking open alongside no-follow and opened-file checks. A private FIFO without a writer must fail promptly. |
+| [3. Sparse scopes](https://github.com/psmfd/copilot-plugin-expertise/pull/12#discussion_r4896148411) | Verified | Validate the dense list used for issuance. Reject holes and verify valid credentials survive serialization and reload. |
+| [4. Default HTTP port](https://github.com/psmfd/copilot-plugin-expertise/pull/12#discussion_r4896148415) | Disagreed, resolved | Retain explicit non-default ports. Permanent IPv4 and IPv6 tests passed for omitted ports, 80, 0 and a valid non-default port. |
+| [6. Record IDs](https://github.com/psmfd/copilot-plugin-expertise/pull/12#discussion_r4896148422) | Verified | Share validation across generation replacement and read. Reject control characters before replacement and prove every returned ID is readable. |
+| [7. Sparse chunks](https://github.com/psmfd/copilot-plugin-expertise/pull/12#discussion_r4896148427) | Verified | Validate each vector slot before replacing a generation. Preserve the prior generation on rejection and best-chunk scoring for valid arrays. |
+| [8. Model mismatch](https://github.com/psmfd/copilot-plugin-expertise/pull/12#discussion_r4896148435) | Verified | Check model, tokenizer and pipeline before indexed dimension compatibility. Verify hybrid mismatch notices, semantic refusal and strict same-model vector validation. |
+| [10. Persisted receipts](https://github.com/psmfd/copilot-plugin-expertise/pull/12#discussion_r4896148446) | Verified | Require a successful staged receipt before closing the database, then compare the reopened receipt and ID. |
+
+[Disposition for finding 4](https://github.com/psmfd/copilot-plugin-expertise/pull/12#discussion_r4896721301).
+The [proxy contract at the reviewed revision](https://github.com/psmfd/copilot-plugin-expertise/blob/d785bf5dd8d94506b8bad60ac6b689004928a17f/docs/companion-service.md#L131-L135)
+requires an explicit non-default port. [Node URL.port](https://nodejs.org/api/url.html#urlport)
+normalizes explicit HTTP port 80 to the same empty value as an omitted
+port. Eight synthetic Node 24 constructor checks passed for both loopback
+address families, rejecting omitted ports, 80 and 0 and accepting 8080.
+
+#### 2. Bounded search and provider recovery
+
+| Thread | Status | Change and acceptance test |
+| --- | --- | --- |
+| [2. Escaped output](https://github.com/psmfd/copilot-plugin-expertise/pull/12#discussion_r4896148409) and A4 | Verified | Budget escaped UTF-8 JSON within the native 24,000-byte limit and retain the service limit. Keep escaping, return ranked hits that fit and report truncation. Cover code-heavy and multibyte records. |
+| [5. Embedding deadline](https://github.com/psmfd/copilot-plugin-expertise/pull/12#discussion_r4896148416) | Verified | Cancel timed-out work at the provider boundary. Release the slot only after termination or cancellation acknowledgement. Verify bounded fallback, semantic refusal, later recovery and no overlap. |
+| [9. Search memory](https://github.com/psmfd/copilot-plugin-expertise/pull/12#discussion_r4896148440) | Verified | Rank IDs and scores before fetching winning text in the same SQLite read transaction. Compare keyword, semantic, best-chunk and fused rankings, tie ordering and memory on a broad synthetic query. |
+
+**Embedding recovery, 2026-12-11.** Node 24 passed 144 tests.
+[Controller tests](../tests/service-embedding-execution.test.mjs) cover
+deadline bounds, cancellation, late settlement and exclusive slot ownership.
+[Gateway tests](../tests/service-expertise-search.test.mjs) verify hybrid
+fallback, semantic refusal, recovery and ongoing keyword availability.
+A real 40 ms deadline cancelled a cooperative synthetic query and a second
+query succeeded. The [provider contract](companion-service.md#embedding-execution)
+requires asynchronous work and settlement after cleanup. M6 retains worker
+termination and isolation.
+
+**Advisory budgets, 2026-12-11 ([1f9323a](https://github.com/psmfd/copilot-plugin-expertise/commit/1f9323a82e67bbb7d44fbdb36471f1d054a9b727)).** Finding 2 and A4 share one encoder.
+The six-hit code-heavy regression returned four complete ranked hits and
+a truncation notice through the pinned proxy. Tests cover the exact native
+boundary, notice overhead, fallback metadata, multibyte content and
+independent native refusal. Node 24 passed 138 tests.
+
+**Search memory, 2026-12-11 ([926f10d](https://github.com/psmfd/copilot-plugin-expertise/commit/926f10d50e8b8c294e8e473d5c0dc46480036c81)).** Node 24 passed 135 tests including
+[body-read counting, hybrid ordering, WAL replacement and corruption checks](../tests/service-search-index.test.mjs).
+A local macOS comparison against `baa71d0` used fresh processes and one
+disk-backed synthetic index of 1,024 matching records with 128 KiB bodies
+and two vectors per record. At limits 1 and 10, the serialized result hashes
+matched for all six searches. Peak process RSS in MiB was 212 → 51 and
+212 → 53 for keyword, 215 → 53 and 215 → 55 for semantic, and 365 → 55 and
+365 → 56 for hybrid. These measurements are observations, not CI thresholds.
+Exact fusion still retains candidate IDs and scores proportional to the
+candidate count. Text retrieval is limited to winners.
+
+#### 3. Qualification integrity and draft admission
+
+Track architecture work against the review summary. Record commit and
+test evidence here for findings without a separate inline thread.
+
+| Finding | Status | Change and acceptance test |
+| --- | --- | --- |
+| A1. Client identity | Verified | Bind the probe and its cache to the operational endpoint, exact TLS pin, adapter credential and proxy. Reject mismatches before writes. Retain independent policy and process evidence. |
+| A2. Probe writes | Verified | Isolate disposable probe drafts from the operational queue while preserving A1. Inject failures after staging and verify the operational queue is unchanged. Require explicit requalification after recovery. Expose no cleanup tool. |
+| A3. Shared capacity | Verified | Add configurable per-adapter admission limits alongside the global bound in the same transaction. Verify another adapter can still stage and existing retries succeed at capacity. Leave administrative recovery to the protected operator milestones. |
+
+**A1, 2026-12-12 ([2800dbf](https://github.com/psmfd/copilot-plugin-expertise/commit/2800dbfa21fc5c93de035f0afe62359f83e126e2)).** [Binding tests](../tests/service-config.test.mjs)
+exercise different ports, certificates, credentials and proxy settings.
+[Callback tests](../tests/native-qualification.test.mjs) verify that initial
+mismatches prevent the probe and cached passes are invalidated until restart.
+Node 24 passed 148 tests. Independent host checks remain in Phase 4.
+
+**A2, 2026-12-12.** The [proxy integration](../tests/service-native-integration.test.mjs)
+reproduced a leftover draft after an interrupted probe. With the
+[disposable store](../tests/qualification-drafts.mjs), failures after staging
+and after pin verification leave every operational row unchanged. The
+[store tests](../tests/service-draft-store.test.mjs) verify rejection by
+ordinary services and independent capacity and receipts. See the
+[qualification procedure](companion-service.md) for the separate native
+pending checks. Node 24 passed 149 tests.
+
+**A3, 2026-12-12 ([16169a2](https://github.com/psmfd/copilot-plugin-expertise/commit/16169a2cf7d3287cd1e3d004d5154247c19e4875)).** [Draft store tests](../tests/service-draft-store.test.mjs)
+and the [pinned proxy integration](../tests/service-native-integration.test.mjs)
+verify independent admission for two writers, global refusal, conflict handling
+and replay at capacity. Node 24 passed 146 tests. The [admission policy](companion-service.md#draft-admission)
+limits credential IDs and leaves administrative recovery outside M2.
+
+#### 4. Requalification and review closure
+
+- [x] For each accepted defect, reproduce it with a synthetic test, record
+  the fix commit and passing evidence, and reply on its original thread.
+  Resolve each thread only after its fix is on the PR and verified.
+- [x] Update the service documentation, run the 126-test Node 24 baseline
+  plus new regressions, and check lint, ranking parity, memory and recovery.
+- [x] Obtain renewed approval before temporary grants. Repeat native CLI
+  and VS Code synthetic checks with sandboxing on, bypass off and no MCP
+  invocation. Verify inventory, provider placement, authorization, exact
+  pinning, denials, retry, isolation and default and snapshot regressions.
+  Restore settings, remove grants and stop disposable services.
+- [x] Record results here, check working-tree and commit-range secret scans,
+  verify GitHub checks and obtain CodeRabbit re-review. Reconcile remaining
+  threads before merge. M3–M7 and production activation remain separate.
+
+**Phase 4 audit, 2026-12-12.** At [a76e7be](https://github.com/psmfd/copilot-plugin-expertise/commit/a76e7be50e43cce1538adaa938b943f1443314bf),
+all ten original threads were resolved. Nine have fix references. The
+[disputed port finding](https://github.com/psmfd/copilot-plugin-expertise/pull/12#discussion_r4896148415)
+retains the [proxy contract](companion-service.md) and
+[Node port normalization reference](https://nodejs.org/api/url.html#urlport).
+The Phase 3 probe isolation fix is in a76e7be. Node 24 passed 149 tests,
+including ranking, provider recovery, client binding and interrupted probes.
+Syntax, link, workflow and both secret checks passed. The default search
+and snapshot sources match M1. Rechecked all six Phase 2 benchmark pairs
+against the recorded results. The search index is unchanged since 926f10d.
+The [post-remediation run](companion-service.md#post-remediation-evidence-on-macos)
+covered the approved disposable CLI and VS Code profiles. CLI passed eight
+sandboxed calls with all eleven markers on the first search. The M1 and M2
+default refusals matched, the snapshot ownership check failed closed and
+all 26 VS Code default package files matched. The service-mode VS Code
+session expired before any native calls. All grants were restored and
+the new service fixtures removed.
+
+**[Full re-review](https://github.com/psmfd/copilot-plugin-expertise/pull/12#issuecomment-7651930659) of 816c80d.**
+Six additional inline findings were accepted. The first CLI result above
+predates the new marker and write check. Both service runs were repeated with fresh approval as recorded below.
+
+| Review thread | Remediation and verification |
+| --- | --- |
+| [Rollback](https://github.com/psmfd/copilot-plugin-expertise/pull/12#discussion_r4898602079) | Preserve the SQLite error after an automatic rollback. A trigger verifies the original failure and prior generation. |
+| [Tokenizer](https://github.com/psmfd/copilot-plugin-expertise/pull/12#discussion_r4898602082) | Preserve private-use query characters. Match a title containing only U+E000. |
+| [Pending isolation](https://github.com/psmfd/copilot-plugin-expertise/pull/12#discussion_r4898602086) | Report disposable staging alone. Verify a real pending row before and after native search and read in the same service database. |
+| [Descriptor binding](https://github.com/psmfd/copilot-plugin-expertise/pull/12#discussion_r4898602088) | Restore runtime before changing only the operator descriptor. Check recovery for each pair. |
+| [Write denial](https://github.com/psmfd/copilot-plugin-expertise/pull/12#discussion_r4898602089) | Use a non-truncating write-only open. A write-only canary must fail qualification and retain its contents. |
+| [Listener teardown](https://github.com/psmfd/copilot-plugin-expertise/pull/12#discussion_r4898602091) | Close sockets and listener on early failure and before testing refusal. |
+
+**[Incremental review](https://github.com/psmfd/copilot-plugin-expertise/pull/12#pullrequestreview-6313033619)
+of 75a07cf.** The six fixes above passed 152 tests and all six threads
+were resolved. Accepted the [underscore finding](https://github.com/psmfd/copilot-plugin-expertise/pull/12#discussion_r4898651332).
+The new test compares space and underscore separators against a record
+matching just one term. Also corrected the standalone procedure to
+require separate pending-row evidence. The disposable stage alone
+provides partial qualification.
+
+**Phase 4 host verification, 2026-12-12.** [4e32f5b](https://github.com/psmfd/copilot-plugin-expertise/commit/4e32f5b50846367be5661decdc157a6ab0739209)
+fixed the underscore and standalone evidence findings. All 153 tests,
+nine GitHub checks and both secret scans passed. The full and incremental
+reviews accounted for 17 resolved inline threads. The
+[revised probe](companion-service.md#revised-probe-on-december-12-2026)
+passed on macOS CLI and VS Code. Each journal recorded eight sandboxed
+expertise calls with matching retry receipts and independent pending
+exclusion. Both profiles were restored and both services stopped.
+Verify checks and review status on the documentation commit before merge.
+Merge and production activation require separate approval.
+
+**[Final review of dc8a496](https://github.com/psmfd/copilot-plugin-expertise/pull/12#discussion_r4898754279).**
+The remaining search issue reproduced with a spacing mark between terms.
+Query extraction now splits at separator marks while retaining the combining
+diacritics handled by the default FTS5 tokenizer. The
+[search regression](../tests/service-search-index.test.mjs) covers spacing,
+enclosing and nonspacing marks. The [pinned proxy test](../tests/service-native-integration.test.mjs)
+exercises the corrected query through the registered handler. This service
+change followed the host runs and leaves the adapter and probe unchanged.
 
 ## M3: Implement protected runtime and installation
 
@@ -331,6 +527,31 @@ make private workstation artifacts the only evidence for a Done milestone.
 | 2026-12-11 | M1 documentation publication authorized; missing repository PR template tracked separately before publication edits | Issue #10; isolated docs branch excludes unfinished service code and workflow changes |
 | 2026-12-11 | Prepared the isolated M1 review change with supporting ADRs and README navigation | Eight Markdown-only files; 16 local links/anchors, ADR structure/status and milestone approval boundaries verified |
 | 2026-12-11 | Committed and pushed M1 documentation; published the non-draft review PR against `dev` | [PR #11](https://github.com/psmfd/copilot-plugin-expertise/pull/11); unfinished service code and workflow changes remain outside the PR; not merged |
+| 2026-12-11 | Confirmed M1 merged and user approved M2 implementation | PR #11 merged as `73945e8d56c5e97b694e7066969c3bfe0b15212d`; isolated M2 worktree based on merged `origin/dev`; no host grants or production activation |
+| 2026-12-11 | Started synthetic-only native integration in the isolated M2 worktree | Three service handlers, retry handling and a private fixture descriptor are under development; neither native host nor sandbox process placement is qualified |
+| 2026-12-11 | Exercised synthetic handlers and fixed in-provider control wrapper locally | Node 24 repository suite: 114 passing; this is not native host or sandbox qualification. Temporary host grants have not been approved or applied |
+| 2026-12-11 | User approved temporary synthetic CLI and VS Code qualification grants | A disposable service and isolated CLI profile are in use; VS Code User allowlist changes and host results remain pending. Sandbox bypass and production activation remain prohibited |
+| 2026-12-11 | Ran native synthetic provider in isolated macOS CLI 1.0.124 | The raw sandboxed tool records show successful search, read and draft staging and all fixed qualification markers, including direct loopback `EPERM`; observed inventory has no MCP-origin tools. Session policy files include a local proxy and both canary denials. VS Code remains unqualified; CLI exited and its temporary settings were restored |
+| 2026-12-11 | Exercised native CLI draft retry and validation | Raw sandboxed tool records show the same receipt for an identical retry, a conflict for a changed candidate using the same key, and rejection of an Info candidate without justification |
+| 2026-12-11 | Paused VS Code qualification | Two user-operated isolated VS Code launches created their user-data directory but displayed no window or error. The user was unavailable for a diagnostic launch. The synthetic service was stopped; temporary CLI and isolated VS Code profile settings were removed, with sandboxing left enabled. The private synthetic fixture remains in the session workspace after the cleanup command was denied by a guard |
+| 2026-12-11 | Completed changed-file lint review | Linter reported PASS after individual JavaScript syntax checks and JSON validation; no configured Markdown linter. This does not resolve the VS Code qualification blocker |
+| 2026-12-11 | Resolved VS Code 1.150.0 startup and hook failures | A 109-byte IPC path exceeded the 103-byte limit. A short private profile fixed startup. The approved read-only grants for three global preToolUse guards and their three helpers resolved exit 126. Sandboxing stayed on and bypass stayed off. |
+| 2026-12-11 | Verified native VS Code synthetic callbacks | The VS Code 1.150.0 journal recorded all eight expertise calls as sandboxed. Search, read, stage, identical retry and pending exclusion succeeded. Pending read, changed content with the same key and Info without justification were rejected. The first callback recorded all qualification markers including direct loopback EPERM, authorization, TLS pin and denial controls. Later calls reuse the probe result. |
+| 2026-12-11 | Checked provider placement and tool inventory | Process ancestry and the extension bootstrap log confirmed that the Copilot extension host under the VS Code agent host imported the cached expertise entry. All ten cached files matched. The 84-tool baseline included the three deferred expertise tools and a deferred computer-use MCP route. No MCP invocation occurred. |
+| 2026-12-11 | Restored isolated settings and stopped the service | Verified both network toggles off, bypass off, sandbox on and temporary paths and allowlist cleared. Removed both newly generated fixtures. Earlier retained fixture untouched. Node 24 suite passed 114/114 with the verified indexing interpreter. |
+| 2026-12-11 | Completed M2 regression checks | Sandboxed CLI 1.0.125 registered only `expertise_search` for M1, M2 default mode and a disposable snapshot package. M1 and M2 returned the same setup refusal with the existing prototype denied. The snapshot reader rejected the non-operator-owned package. The publisher and snapshot sources match M1. VS Code cached all 23 default package files unchanged. Temporary grants restored. |
+| 2026-12-11 | Verified M2 for review against `dev` | Node 24 `node --test tests/*.test.mjs` passed 126 tests with a trusted Python interpreter. Includes [entry selection](../tests/service-entry.test.mjs), [transport](../tests/service-adapter-client.test.mjs), [native handlers](../tests/service-native-integration.test.mjs) and [synthetic search](../tests/search.test.mjs). |
+| 2026-12-11 | Approved the [PR #12 remediation plan](#pr-12-remediation-plan) | Hold merge. Resolved finding 4 with the documented proxy contract and eight constructor checks. Nine inline threads and three distinct architecture fixes remain open. |
+| 2026-12-11 | Verified [Phase 1](#1-validation-and-persistence) on Node 24 | Six accepted findings fixed and the disputed proxy policy covered. All 132 tests passed. Phases 2–4 remained open at that point. |
+| 2026-12-11 | Verified [Phase 2](#2-bounded-search-and-provider-recovery) | Ranked retrieval, escaped output including A4 and provider cancellation passed. See [PR #12 commits](https://github.com/psmfd/copilot-plugin-expertise/pull/12/commits) and the linked threads for evidence. Phases 3 and 4 remained open at that point. |
+| 2026-12-12 | Verified [Phase 3](#3-qualification-integrity-and-draft-admission) | A1–A3 passed synthetic tests on [PR #12](https://github.com/psmfd/copilot-plugin-expertise/pull/12/commits). Phase 4 host checks require renewed approval. |
+
+The CLI regression checks compared registration and refusal behavior.
+Positive fixture retrieval was tested by the synthetic search suite. The
+VS Code default-mode check covered packaging only. The native VS Code
+callback evidence above covers opt-in service mode. No live snapshot was
+opened or replaced. These checks do not qualify a new operator installation.
+Further temporary grants and M3 execution require separate approval.
 
 ### M1 authorization advisory
 
