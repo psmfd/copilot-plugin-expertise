@@ -6,11 +6,14 @@ const secretPattern = /^[A-Za-z0-9_-]{43}$/;
 const digestPattern = /^[0-9a-f]{64}$/;
 
 function checkedScopes(value) {
-  if (!Array.isArray(value) || value.length === 0 ||
-      value.some((scope) => !scopes.has(scope)) || new Set(value).size !== value.length) {
+  if (!Array.isArray(value) || value.length === 0 || value.length > scopes.size) {
     throw new Error("Invalid adapter scopes.");
   }
-  return [...value];
+  const allowed = [...value];
+  if (allowed.some((scope) => !scopes.has(scope)) || new Set(allowed).size !== allowed.length) {
+    throw new Error("Invalid adapter scopes.");
+  }
+  return allowed;
 }
 
 function secretDigest(secret) {

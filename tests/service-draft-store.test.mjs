@@ -74,11 +74,18 @@ test("retains staged receipts across database reopen", (t) => {
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const path = join(directory, "drafts.sqlite3");
   let db = new DatabaseSync(path);
-  const first = createDraftStore(db).stage(request(), adapter);
-  db.close();
+  let first;
+  try {
+    first = createDraftStore(db).stage(request(), adapter);
+    assert.equal(first.status, "staged");
+    assert.match(first.draftId, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  } finally {
+    db.close();
+  }
   db = new DatabaseSync(path);
   try {
     assert.deepEqual(createDraftStore(db).stage(request(), adapter), first);
+    assert.equal(db.prepare("SELECT count(*) AS count FROM expertise_drafts").get().count, 1);
   } finally {
     db.close();
   }

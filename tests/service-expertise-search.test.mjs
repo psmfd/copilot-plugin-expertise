@@ -107,3 +107,16 @@ test("bounds multi-byte search responses and reports truncated results", async (
   assert.ok(result.notices.includes("results_truncated"));
   assert.ok(Buffer.byteLength(JSON.stringify(result), "utf8") <= 18_000);
 });
+
+test("a foreign model with different dimensions reports semantic_model_mismatch", async (t) => {
+  const { gateway, credential } = fixture(t, {
+    model: { ...model, id: "other", dimensions: 3 },
+    async embedQuery() { return [1, 0, 0]; },
+  });
+  const search = (mode) => gateway.handle({ credential, operation: "search", body: bytes({ query: "SQLite", mode }) });
+  const hybrid = await search("hybrid");
+  assert.equal(hybrid.mode, "keyword");
+  assert.deepEqual(hybrid.notices, ["semantic_model_mismatch", "keyword_fallback"]);
+  assert.deepEqual(hybrid.results.map(({ id }) => id), ["safe"]);
+  assert.deepEqual(await search("semantic"), { status: "semantic-unavailable" });
+});

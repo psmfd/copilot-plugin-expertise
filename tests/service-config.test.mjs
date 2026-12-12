@@ -31,3 +31,18 @@ test("synthetic configuration requires a private descriptor and current loopback
   writeFileSync(path, JSON.stringify({ ...descriptor, synthetic: false }));
   await assert.rejects(syntheticServiceClient(path, environment), /configuration unavailable/);
 });
+
+test("rejects a private FIFO without waiting for a writer", { skip: process.platform === "win32" }, (t) => {
+  const dir = mkdtempSync(join(realpathSync(tmpdir()), "expertise-fifo-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const fifo = join(dir, "descriptor");
+  execFileSync("mkfifo", ["-m", "600", fifo]);
+  // Bound the child even if a regression blocks the filesystem worker in open().
+  const moduleUrl = new URL("../extensions/expertise/service-config.mjs", import.meta.url);
+  execFileSync(process.execPath, ["--input-type=module", "-e", `
+    import assert from "node:assert/strict";
+    const { syntheticServiceClient } = await import(process.argv[1]);
+    await assert.rejects(syntheticServiceClient(process.argv[2], { HTTPS_PROXY: "http://127.0.0.1:8080" }),
+      /configuration unavailable/);
+  `, moduleUrl.href, fifo], { timeout: 3000, killSignal: "SIGKILL" });
+});

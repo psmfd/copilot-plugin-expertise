@@ -17,6 +17,12 @@ function text(value, name, max) {
   return value;
 }
 
+function recordId(value) {
+  text(value, "id", 256);
+  if (/[\p{Cc}\p{Cs}]/u.test(value)) throw new TypeError("invalid id");
+  return value;
+}
+
 function identity(value) {
   text(value, "model id", 256);
   if (!/^[A-Za-z0-9][A-Za-z0-9._:/-]*$/.test(value)) {
@@ -154,7 +160,7 @@ export function createSearchIndex(db) {
       if (record.collection !== "expertise" || record.state !== "approved") {
         throw new TypeError("only approved expertise records may be indexed");
       }
-      const id = text(record.id, "id", 256);
+      const id = recordId(record.id);
       if (ids.has(id)) throw new TypeError("duplicate record id");
       ids.add(id);
       const title = text(record.title, "title", MAX_RECORD_TEXT);
@@ -181,7 +187,8 @@ export function createSearchIndex(db) {
       }
       if (embedded && modelId === null) throw new TypeError("vector requires a model");
       const vectors = hasVector ? [record.vector] : hasVectors ? record.vectors : [];
-      return { id, title, body, source, metadata, vectors: vectors.map((item) => encodeVector(vector(item, dimensions))) };
+      const encoded = Array.from(vectors, (item) => encodeVector(vector(item, dimensions)));
+      return { id, title, body, source, metadata, vectors: encoded };
     });
 
     transaction(db, () => {
@@ -226,15 +233,19 @@ export function createSearchIndex(db) {
     if (Object.hasOwn(request, "modelId")) identity(request.modelId);
     if (Object.hasOwn(request, "tokenizer")) identity(request.tokenizer);
     if (Object.hasOwn(request, "pipeline")) identity(request.pipeline);
+    const hasContext = Boolean(request.modelId && request.tokenizer && request.pipeline);
+    const modelMismatch = hasContext && (request.modelId !== meta?.model_id ||
+      request.tokenizer !== meta?.tokenizer || request.pipeline !== meta?.pipeline);
     if (Object.hasOwn(request, "queryVector")) {
-      queryVector = vector(request.queryVector, meta?.dimensions ?? undefined);
+      // A foreign model has its own dimensions. Still validate the vector itself.
+      const dimensions = modelMismatch && requestedMode !== "keyword" ? undefined : (meta?.dimensions ?? undefined);
+      queryVector = vector(request.queryVector, dimensions);
     }
     if (requestedMode !== "keyword") {
       let reason;
       if (!meta?.model_id || !coverage.indexed) reason = "semantic_unavailable";
-      else if (!queryVector || !request.modelId || !request.tokenizer || !request.pipeline) reason = "semantic_context_missing";
-      else if (request.modelId !== meta.model_id || request.tokenizer !== meta.tokenizer ||
-          request.pipeline !== meta.pipeline) reason = "semantic_model_mismatch";
+      else if (!queryVector || !hasContext) reason = "semantic_context_missing";
+      else if (modelMismatch) reason = "semantic_model_mismatch";
       if (reason) {
         if (requestedMode === "semantic") throw new Error(reason);
         mode = "keyword";
@@ -294,8 +305,8 @@ export function createSearchIndex(db) {
   }
 
   function readApproved({ id, component = "body", offset = 0, contentHash } = {}) {
-    text(id, "id", 256);
-    if (/[\p{Cc}\p{Cs}]/u.test(id) || !["body", "metadata"].includes(component) ||
+    recordId(id);
+    if (!["body", "metadata"].includes(component) ||
         !Number.isSafeInteger(offset) || offset < 0 ||
         offset > 512 * 1024 || (contentHash !== undefined &&
           (typeof contentHash !== "string" || !/^[0-9a-f]{64}$/.test(contentHash))) ||

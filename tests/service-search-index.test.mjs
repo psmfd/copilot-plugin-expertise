@@ -101,6 +101,9 @@ test("hybrid fallback is explicit; semantic-only availability fails clearly", ()
     index.replaceGeneration([record("a", "backup", "copy", [1, 0])], model);
     for (const [extra, reason] of [
       [{}, "semantic_context_missing"],
+      [{ queryVector: [1, 0, 0], ...context, modelId: "other-model" }, "semantic_model_mismatch"],
+      [{ queryVector: [1], ...context, tokenizer: "other" }, "semantic_model_mismatch"],
+      [{ queryVector: [1], ...context, pipeline: "other" }, "semantic_model_mismatch"],
       [{ queryVector: [1, 0], ...context, modelId: "other-model" }, "semantic_model_mismatch"],
       [{ queryVector: [1, 0], ...context, tokenizer: "other-tokenizer" }, "semantic_model_mismatch"],
       [{ queryVector: [1, 0], ...context, pipeline: "other-pipeline" }, "semantic_model_mismatch"],
@@ -132,6 +135,9 @@ test("rejects malformed or unbounded queries and non-search request fields", () 
       { query: "backup", limit: 0 }, { query: "backup", limit: 51 },
       { query: "backup", mode: "other" }, { query: "backup", path: "." },
       { query: "backup", sql: "SELECT 1" }, { query: "backup", modelId: 5 },
+      { query: "backup", ...context, queryVector: [1] },
+      { query: "backup", ...context, mode: "semantic", queryVector: [1] },
+      { query: "backup", ...context, modelId: "other", queryVector: [NaN] },
       { query: "backup", queryVector: [1] }, { query: "backup", queryVector: [NaN, 1] },
       { query: "backup", queryVector: [0, 0] }, { query: "backup", queryVector: [Infinity, 1] },
     ]) assert.throws(() => index.search(request), undefined, JSON.stringify(request));
@@ -213,4 +219,41 @@ test("indexes all approved records beyond the initial pilot scale", () => {
     index.replaceGeneration(records, null);
     assert.deepEqual(ids(index.search({ query: "lastrecordmarker", mode: "keyword" })), ["entry-10000"]);
   } finally { db.close(); }
+});
+
+test("all indexed IDs are readable and rejected replacements preserve the generation", (t) => {
+  const { db, index } = fixture();
+  t.after(() => db.close());
+  const id = "é".repeat(256);
+  const entry = { ...record(id, "backup", "copy", [1, 0]), metadata: { domain: "SQLite" } };
+  index.replaceGeneration([entry], model);
+  const request = { query: "backup", ...context, queryVector: [1, 0] };
+  const before = index.search(request);
+  assert.deepEqual(ids(before), [id]);
+  const metadata = index.readApproved({ id, component: "metadata" });
+  assert.equal(metadata.status, "ok");
+  assert.deepEqual(JSON.parse(metadata.contentPart), entry.metadata);
+  for (const invalid of ["backup\nv1", "a\u0085b", "\ud800", "", " ", "x".repeat(257)]) {
+    assert.throws(() => index.replaceGeneration([{ ...entry, id: invalid }], model), TypeError);
+    assert.throws(() => index.readApproved({ id: invalid }), TypeError);
+    assert.deepEqual(index.search(request), before);
+    assert.deepEqual(index.readApproved({ id, component: "metadata" }), metadata);
+  }
+});
+
+test("sparse chunks cannot replace a searchable generation", (t) => {
+  const { db, index } = fixture();
+  t.after(() => db.close());
+  const entry = { ...record("safe", "backup", "copy"), vectors: [[0, 1], [1, 0], [0, 1]] };
+  index.replaceGeneration([entry], model);
+  const request = { query: "backup", ...context, mode: "semantic", queryVector: [1, 0] };
+  const before = index.search(request);
+  assert.equal(before.results[0].score, 1);
+  for (const slot of [0, 1, 2]) {
+    const vectors = [...entry.vectors];
+    delete vectors[slot];
+    assert.throws(() => index.replaceGeneration([{ ...entry, id: "bad", vectors }], model), TypeError);
+    assert.deepEqual(index.search(request), before);
+    assert.equal(index.readApproved({ id: "safe" }).contentPart, "copy");
+  }
 });

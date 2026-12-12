@@ -23,7 +23,7 @@ export async function syntheticServiceClient(path, environment = process.env) {
           ((info.mode & 0o022) && !stickyRoot)) throw new Error();
       if (dirname(current) === current) break;
     }
-    const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+    const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     let data;
     try {
       const info = await file.stat();

@@ -218,3 +218,17 @@ test("proxy configuration rejects remote targets, credentials and URL suffixes",
       /Invalid adapter configuration/);
   }
 });
+
+test("loopback HTTP proxies require an explicit non-default port", (t) => {
+  const [identity] = certificates(t);
+  const credential = createAdapterCredential(["expertise:search"]).credential;
+  for (const host of ["127.0.0.1", "[::1]"]) {
+    const client = (suffix) => createPinnedAdapterClient({
+      port: 1, certificate: identity.cert, credential, proxyUrl: `http://${host}${suffix}`,
+    });
+    for (const suffix of ["", ":80", ":0"]) {
+      assert.throws(() => client(suffix), /Invalid adapter configuration/);
+    }
+    assert.doesNotThrow(() => client(":8080"));
+  }
+});

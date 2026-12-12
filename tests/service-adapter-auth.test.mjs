@@ -38,3 +38,14 @@ test("rejects unsafe configuration and cannot mint review credentials", () => {
   assert.throws(() => createAdapterAuthorizer([{ ...record, scopes: ["expertise:approve"] }]));
   assert.throws(() => createAdapterAuthorizer([{ ...record, unknown: true }]));
 });
+
+test("issuance and reload require dense scope lists", () => {
+  const { credential, record } = createAdapterCredential(["expertise:stage"]);
+  const restored = createAdapterAuthorizer(JSON.parse(JSON.stringify([record])));
+  assert.deepEqual(restored.authorize(credential, "expertise:stage"), { id: record.id });
+  for (const scopes of [Array(1), [, "expertise:stage"], [undefined], ["expertise:search", "expertise:search"],
+    ["expertise:approve"]]) {
+    assert.throws(() => createAdapterCredential(scopes), /Invalid adapter scopes/);
+    assert.throws(() => createAdapterAuthorizer([{ ...record, scopes }]), /Invalid adapter scopes/);
+  }
+});
