@@ -8,7 +8,7 @@ import { keyId } from "../service/hybrid-signatures.mjs";
 import { exactKeys, parseMetadata, validGeneration } from "../service/installation-manifest.mjs";
 import { parseServiceConfig } from "../service/service-config.mjs";
 import { platformLayout } from "../service/platform-layout.mjs";
-import { digestProtectedFile, readProtectedMetadata } from "../service/protected-paths.mjs";
+import { digestProtectedFile, readProtectedMetadata, verifyProtectedDirectory } from "../service/protected-paths.mjs";
 import { checkCheckpoint, digest256, encode, requireRelease as check, verifyAuthority, verifyRecovery } from "./service-release-policy.mjs";
 import { verifyRelease, verifyRetained } from "./service-release-verifier.mjs";
 
@@ -50,8 +50,8 @@ export function updateDelegation(io, roots, delegation, now) {
 
 // A v1 upgrade can only be migrated while its protected local marker
 // still proves the original intent for this installation and release pair.
-function legacyIntent(io, previous, reservation) {
-  const marker = parseMetadata(io.readUpgrade(), 16384);
+function legacyIntent(bytes, previous, reservation) {
+  const marker = parseMetadata(bytes, 16384);
   check(exactKeys(marker, ["previous", "next", "resume"]) && typeof marker.resume === "boolean");
   for (const [config, release] of [[marker.previous, previous.retained], [marker.next, previous.active]]) {
     parseServiceConfig(encode(config));
@@ -109,7 +109,14 @@ export function dispatchVerified(args, inputs, io) {
   const operator = join(directory(generation), "operator");
   let upgradeIntent = previous.upgradeIntent ?? null;
   if (previous.version === 1 && previous.pending === "upgrade") {
-    upgradeIntent = legacyIntent(io, previous, reservation);
+    const marker = io.readUpgrade();
+    if (marker === null) {
+      // A legacy operator cannot prove the lost intent. Contain the verified
+      // replacement directly under the verifier lock without migrating state.
+      check(action === "stop");
+      return stopLegacyReplacement(inputs, previous, verified.pins.definition, io);
+    }
+    upgradeIntent = legacyIntent(marker, previous, reservation);
   }
   if (changed && !preview) {
     const preflight = io.run(operator, { ...request, args: [action, "--dry-run"] });
@@ -184,6 +191,7 @@ export function trustedOperation(args, trusted) {
     },
     readUpgrade() {
       const path = layout.configuration + ".upgrade";
+      if (!lstatSync(path, { throwIfNoEntry: false })) return null;
       const bytes = readProtectedMetadata(path, policy, 16384);
       check(digestProtectedFile(path, policy, 16384, 0o600).sha256 === digest256(bytes));
       return bytes;
@@ -233,19 +241,44 @@ export function trustedOperation(args, trusted) {
 
 // Runs entirely in the independently provisioned verifier. Never load an
 // operator from a revoked or expired release to contain an installation.
-export function containInstallation({ layout, policy, roots, reservation, containment, now }, bytes,
-  query = (program, args) => spawnSync(program, args, {
-    encoding: "utf8", cwd: "/", env: { LC_ALL: "C" }, timeout: 20000, killSignal: "SIGKILL",
-  }), control = controlSupervisor) {
+function stopLegacyReplacement({ layout, policy, reservation }, state, definition, io) {
+  const { configuration, generations } = layout;
+  const prior = state.retained.generation;
+  function verifyReplacement() {
+    const bytes = readProtectedMetadata(configuration, policy, 16384);
+    check(digestProtectedFile(configuration, policy, 16384, 0o444).sha256 === digest256(bytes));
+    const current = parseServiceConfig(bytes);
+    check(["installationId", "port", "serviceUid", "serviceGid"].every(k => current[k] === reservation[k]) &&
+      current.generation === state.active.generation && current.manifestSha256 === state.active.manifestSha256);
+    verifyProtectedDirectory(generations, policy);
+    for (const path of [configuration + ".upgrade", configuration + ".removing",
+      join(generations, prior), join(generations, ".retiring-" + prior)]) {
+      check(!lstatSync(path, { throwIfNoEntry: false }));
+    }
+  }
+  stopRegistered(layout, policy, reservation.installationId, definition, verifyReplacement, io.query, io.control);
+  return { command: "stop", status: "stopped", dryRun: false };
+}
+
+export function containInstallation({ layout, policy, roots, reservation, containment, now }, bytes, query, control) {
   const state = readTrust(bytes, roots);
   check(state.active);
   const { installationId } = reservation;
   const grant = verifyRecovery("contain", containment, roots, bytes, installationId, now);
+  stopRegistered(layout, policy, installationId, grant.definition, () => {}, query, control);
+  return { command: "emergency-stop", status: "stopped", dryRun: false };
+}
+
+function stopRegistered(layout, policy, installationId, definition, verifySelection,
+  query = (program, args) => spawnSync(program, args, {
+    encoding: "utf8", cwd: "/", env: { LC_ALL: "C" }, timeout: 20000, killSignal: "SIGKILL",
+  }), control = controlSupervisor) {
   const receipt = join(dirname(layout.configuration), "registered.json");
   const expected = digest256(encode({ installationId, unit: layout.supervisor }));
   function verify() {
+    verifySelection();
     check(digestProtectedFile(receipt, policy, 16384, 0o600).sha256 === expected);
-    check(digestProtectedFile(layout.supervisor, policy, 4194304, 0o444).sha256 === grant.definition);
+    check(digestProtectedFile(layout.supervisor, policy, 4194304, 0o444).sha256 === definition);
     return true;
   }
   function observe() {
@@ -263,5 +296,4 @@ export function containInstallation({ layout, policy, roots, reservation, contai
     }
   }
   check(observe() === "stopped");
-  return { command: "emergency-stop", status: "stopped", dryRun: false };
 }

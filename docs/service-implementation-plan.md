@@ -995,6 +995,24 @@ for the state combinations and version 1 limits.
   installation. The earlier macOS startup exit remains unexplained.
   Production activation and merge require separate approval.
 
+### PR 13 fourth review
+
+The [security summary](https://github.com/psmfd/copilot-plugin-expertise/pull/13#issuecomment-7698197951)
+retained two minor findings for version 1 transactions after local cleanup.
+The approved scope separates containment from recovery.
+
+- [Ordinary stop](../scripts/service-release-trust.mjs) verifies current
+  authority and both packages. When the marker is absent, the independent
+  verifier checks replacement selection, reservation, retirement, receipt
+  and supervisor definition under the trust lock. It disables the job
+  without executing the legacy operator or publishing a checkpoint.
+- [Independent recovery](service-installation.md#containing-a-pending-version-1-upgrade)
+  remains required for lost intent. A stop cannot establish the former
+  running state. Exact retry still requires the original protected marker.
+- [Synthetic regression](../tests/service-release.test.mjs) checks repeat
+  stop, unchanged trust bytes, blocked retry and refusal of mismatched
+  or conflicting evidence. Prior guest evidence covers version 2 only.
+
 ### Approved scope and decisions
 
 Follow the [ADR-004 platform layout and roles](../adrs/004-production-service-boundaries.md#protected-installation-and-layout).

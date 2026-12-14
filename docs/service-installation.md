@@ -402,8 +402,8 @@ recovery from a stale lock need separate qualification.
 During an interrupted upgrade of an installed generation, target the
 pending generation with `status`, `stop` or the same `upgrade`. Ordinary
 `stop` requires current release authorization. The verifier checks both
-release packages, then the operator verifies the local transaction and
-registration under the administration lock. Stop disables the job and
+release packages. For version 2 the operator verifies the local transaction
+and registration under the administration lock. Stop disables the job and
 confirms shutdown. It leaves the pending checkpoint, release references
 and original desired state in place. An explicit upgrade retry can therefore
 restart a service that was running before the interruption. Leave the
@@ -441,12 +441,33 @@ checkpoint directory under lock and validates the visible record.
 
 Completed version 1 checkpoints remain readable. An authorized deployment
 or authority update can convert them without resetting sequence or
-revocations. For a pending version 1 upgrade the verifier needs the
-original protected local marker, bound to the same installation and
-release pair. It cannot infer the old intent from the current PID or
-job state. A missing or damaged legacy marker requires independent
-recovery. Use a verifier and operator supporting the version 2 contract
+revocations. Use a verifier and operator supporting the version 2 contract
 for new upgrades.
+
+#### Containing a pending version 1 upgrade
+
+An exact retry requires the original protected upgrade marker bound to
+this installation and release pair. If the marker is missing after local
+cleanup, use the updated independent verifier with the same reservation,
+current authority and both signed release packages.
+
+1. Confirm `status` reports `upgrade-incomplete`. Request `stop` for the
+   exact replacement generation. The verifier checks the protected
+   selection, completed retirement, registration receipt and signed
+   supervisor definition before controlling the job directly. It requires
+   the absence of both upgrade and removal markers.
+2. Confirm `stop` reports `stopped` and `status` still reports
+   `upgrade-incomplete`. Repeating the stop is safe. If verification
+   fails, including a damaged marker or expired authorization, follow
+   [independent containment](#interrupted-operations-and-containment).
+   Never delete a marker to make this check pass.
+3. Leave the job disabled. Preserve the checkpoint, both releases,
+   configuration, registration and any surviving transaction evidence.
+   Request independent administrator review of the installation identity,
+   signed release pair and original change authorization. Obtain an
+   independently authorized recovery procedure before restoring service.
+   The current PID and supervisor state cannot establish historical
+   intent. Do not fabricate a marker, reset trust or retry automatically.
 
 ### Application readiness
 

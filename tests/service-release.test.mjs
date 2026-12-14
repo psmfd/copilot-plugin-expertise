@@ -510,6 +510,7 @@ test("v1 upgrades require an exact protected marker and v2 upgrades require well
   for (const invalid of [null, { ...marker, resume: 1 }, { ...marker, next: marker.previous },
     { ...marker, previous: { ...marker.previous, serviceUid: 900 } }]) {
     io.readUpgrade = () => encode(invalid);
+    assert.throws(() => dispatchVerified(["stop"], two, io), /Untrusted service release/);
     assert.throws(upgrade);
     assert.deepEqual(io.bytes, prior);
   }
@@ -518,4 +519,89 @@ test("v1 upgrades require an exact protected marker and v2 upgrades require well
   assert.deepEqual(JSON.parse(io.bytes).upgradeIntent, state.upgradeIntent);
   io.fault = null;
   assert.equal(upgrade().status, "running");
+});
+
+test("markerless v1 stop contains only a verified retired upgrade and never recovers intent", t => {
+  const { io, one, two, upgrade } = transactionHarness(t);
+  io.fault = "finish";
+  assert.throws(upgrade, /before finish/);
+  const { upgradeIntent, ...state } = JSON.parse(io.bytes);
+  const saved = encode({ ...state, version: 1 });
+  io.bytes = Buffer.from(saved);
+  io.readUpgrade = () => null;
+  io.fault = null;
+  io.calls = [];
+  let commits = 0;
+  io.commit = () => { commits++; };
+  const base = two.policy.anchor;
+  const configuration = join(base, "config");
+  const generations = join(base, "generations");
+  const supervisor = join(base, "unit");
+  two.layout = { ...two.layout, configuration, generations, supervisor };
+  mkdirSync(generations);
+  const config = encode({ version: 1, ...two.reservation, generation: state.active.generation,
+    manifestSha256: state.active.manifestSha256 });
+  const receipt = join(base, "registered.json");
+  const registration = encode({ installationId: two.reservation.installationId, unit: supervisor });
+  const definition = readFileSync(join(two.directory, "bootstrap/definition"));
+  const stop = () => dispatchVerified(["stop"], two, io);
+  let requests = 0;
+  io.query = (_, args) => {
+    if (two.layout.target === "macos") {
+      const label = '"io.github.psmfd.copilot-expertise"';
+      if (!requests) return { status: 0, stdout: "state = running\npid = 12\npath = " + supervisor };
+      return args[0] === "print" ? { status: 113, stderr: "Could not find service " + label }
+        : { status: 0, stdout: "disabled services\n" + label + " => disabled" };
+    }
+    return { status: 0, stdout: "LoadState=loaded\nFragmentPath=" + supervisor + "\nMainPID=0\n" +
+      (requests ? "ActiveState=inactive\nUnitFileState=disabled" :
+        "ActiveState=activating\nSubState=auto-restart\nUnitFileState=enabled") };
+  };
+  io.control = (_, __, operation, verify) => {
+    assert.equal(operation, "stop");
+    assert.ok(verify());
+    requests++;
+  };
+  for (const [path, data, mode] of [[configuration, config, 0o444], [receipt, registration, 0o600],
+    [supervisor, definition, 0o444]]) writeFileSync(path, data, { mode });
+  for (const path of [configuration + ".removing", configuration + ".upgrade",
+    join(generations, "one"), join(generations, ".retiring-one")]) {
+    writeFileSync(path, "conflict");
+    assert.throws(stop);
+    unlinkSync(path);
+  }
+  for (const change of [{ generation: "one" }, { manifestSha256: "0".repeat(64) }, { port: 42001 }]) {
+    unlinkSync(configuration);
+    writeFileSync(configuration, encode({ ...JSON.parse(config), ...change }), { mode: 0o444 });
+    assert.throws(stop);
+  }
+  unlinkSync(configuration);
+  writeFileSync(configuration, config, { mode: 0o444 });
+  writeFileSync(receipt, "wrong");
+  assert.throws(stop);
+  writeFileSync(receipt, registration);
+  unlinkSync(supervisor);
+  writeFileSync(supervisor, "wrong", { mode: 0o444 });
+  assert.throws(stop);
+  unlinkSync(supervisor);
+  writeFileSync(supervisor, definition, { mode: 0o444 });
+  assert.throws(() => dispatchVerified(["stop"], one, io));
+  assert.throws(() => dispatchVerified(["stop"], { ...two, now: 16000 }, io));
+  assert.throws(() => dispatchVerified(["stop"], { ...two, resume: {} }, io));
+  const control = io.control;
+  io.control = (...args) => {
+    writeFileSync(configuration + ".upgrade", "late conflict");
+    control(...args);
+  };
+  assert.throws(stop);
+  unlinkSync(configuration + ".upgrade");
+  io.control = control;
+  assert.equal(requests, 0);
+  for (let i = 0; i < 2; i++) assert.deepEqual(stop(), { command: "stop", status: "stopped", dryRun: false });
+  assert.equal(requests, 1);
+  assert.throws(upgrade, /Untrusted service release/);
+  assert.equal(dispatchVerified(["status"], two, io).status, "upgrade-incomplete");
+  assert.equal(io.calls.length, 0);
+  assert.equal(commits, 0);
+  assert.deepEqual(io.bytes, saved);
 });
