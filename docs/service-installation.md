@@ -402,6 +402,21 @@ recovery from a stale lock need separate qualification.
 
 ### Upgrade recovery and ordinary stop
 
+A successful `stop` confirms that the registered job is disabled and
+inactive. The installed operator checks the installation binding,
+dedicated account, registration, bootstrap and supervisor without
+opening SQLite or reading private TLS files. Repeating `stop` uses the
+same checks. If shutdown cannot be confirmed, treat the job as
+potentially active and follow
+[independent containment](#interrupted-operations-and-containment).
+
+A stopped job may still have damaged private state. If a rollback
+journal remains, preserve it with the database and TLS files, leave
+the job disabled and obtain independent recovery instructions. Never
+delete the journal to force startup. Offline verification, startup,
+restart, upgrade and uninstall still require their private state checks,
+including after an internal shutdown.
+
 During an interrupted upgrade of an installed generation, target the
 pending generation with `status`, `stop` or the same `upgrade`. Ordinary
 `stop` requires current release authorization. The verifier checks both
@@ -548,9 +563,10 @@ Do not delete an unfamiliar account, lock or receipt to force a retry.
 After uninstall the trust sequence still applies. With no selection or
 transaction markers, use `install` for a compatible newer release or
 `upgrade` for retained data requiring offline migration. Verify the
-original account and installation binding. An expired TLS certificate
-permits offline inspection for stop and uninstall only. The key, host,
-protected paths and database identity still have to match.
+original account and installation binding. Offline inspection for uninstall
+accepts an expired TLS certificate. The key, host, protected paths and
+database identity still have to match. [Ordinary stop](#upgrade-recovery-and-ordinary-stop)
+does not inspect private state.
 
 For `recovery-required`, request `stop` and confirm a disabled, inactive
 job before proceeding. A matching pending upgrade can reconcile its own

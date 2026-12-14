@@ -1129,6 +1129,51 @@ clone used isolated DHCP and guest sockets. The Debian overlays had no
 network adapters. No host elevation, shared folders, external guest
 network or production data were used.
 
+### PR 13 seventh review
+
+The user approved the SQLite stop-confirmation fix from the
+[architecture summary for 29b0f0f](https://github.com/psmfd/copilot-plugin-expertise/pull/13#issuecomment-7698197951).
+The [installed operator](../scripts/service-installer.mjs) separates
+account and supervisor observation from private state inspection.
+[Administration](../scripts/service-admin.mjs) uses that path only for
+explicit `stop`, including confirmation and repeated requests. It still
+checks the selection, registration, bootstrap and pending transaction.
+The [recovery guide](service-installation.md#upgrade-recovery-and-ordinary-stop)
+explains why shutdown confirmation gives no assurance of database health.
+
+[Regression tests](../tests/service-admin.test.mjs) reproduced the
+refusal with synthetic journal files on macOS and Debian fixtures and
+during an interrupted upgrade. They check that repeated stops preserve
+the private tree and pending marker. An internal restart still refuses
+to start when a journal appears during shutdown. These cases use
+simulated supervisors and make no claim about SQLite crash recovery.
+
+The default sandbox passed 91 of 92 focused tests, including all four
+new cases. One existing listener test was denied loopback access.
+Offline hybrid package qualification passed with pinned Node 24.24.0.
+
+#### Seventh review verification
+
+The user approved isolated testing, guest requalification and publication.
+With loopback available in the isolated macOS ARM64 sandbox, all 266
+service and plugin tests and eight built-in search tests passed on
+Node 24.17.0, including the listener test.
+
+Disposable macOS 15.7.7 ARM64, Debian 13 ARM64 and emulated Debian 13
+x64 guests used pinned Node 24.24.0, synthetic state and offline packages.
+The runs required no external guest network, host shares or host installation.
+On each target, the supervisor entered its restart delay with a synthetic
+journal present. Two explicit stops confirmed shutdown. The job stayed
+disabled and inactive across a cold boot, and another stop succeeded.
+The database, journal, TLS files, trust record and selected configuration
+retained their contents, ownership, modes and inodes.
+
+Verification, start, restart, upgrade and uninstall each refused the
+journal. A clean control in each guest passed verification, a stopped
+upgrade, verification of the new release and uninstall with retained state.
+The journal was a test placeholder. These checks establish shutdown
+and preservation only. A real journal requires independent recovery.
+
 ### Approved scope and decisions
 
 Follow the [ADR-004 platform layout and roles](../adrs/004-production-service-boundaries.md#protected-installation-and-layout).

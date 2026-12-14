@@ -22,10 +22,15 @@ function binding(config, reservation) {
 }
 
 function inspect(platform, layout, reservation, command) {
-  const { account, state, supervisor } = platform.inspect(layout, reservation, command);
-  requireValid(["absent", "ready", "upgrade-required"].includes(state) &&
-    (["absent", "stopped", "running", "auto-restart", "failed", "disabled-running", "enabled-unloaded"].includes(supervisor) ||
-      (command === "stop" && layout.target === "macos" && supervisor === "loaded")));
+  // Only an explicit stop can confirm containment without opening private
+  // state. Other commands still inspect it after an internal stop.
+  const stopping = command === "stop";
+  const { account, state, supervisor } = stopping
+    ? platform.inspectStop() : platform.inspect(layout, reservation, command);
+  if (stopping) requireValid(account && supervisor !== "absent");
+  else requireValid(["absent", "ready", "upgrade-required"].includes(state));
+  requireValid(["absent", "stopped", "running", "auto-restart", "failed", "disabled-running", "enabled-unloaded"].includes(supervisor) ||
+    (stopping && layout.target === "macos" && supervisor === "loaded"));
   // Only provisioning can complete a free or verified pending reservation.
   if (account !== null) {
     requireValid(account?.name === layout.account && account.uid === reservation.serviceUid &&
@@ -128,10 +133,8 @@ async function execute(command, dryRun, { target, arch, reservation, store, plat
     await transition("stop", "stopped");
   }
   if (command === "stop") {
-    if (upgradeIntent || observed.supervisor === "loaded") {
-      if (pending && observed.supervisor === "stopped") bootstrap.preflight(pending.previous, pending.next);
-      else verifyBootstrap(current);
-    }
+    if (pending && observed.supervisor === "stopped") bootstrap.preflight(pending.previous, pending.next);
+    else verifyBootstrap(current);
     if (["running", "loaded"].includes(observed.supervisor)) await transition("stop", "stopped");
     requireValid(observed.supervisor === "stopped");
     return result("stopped");

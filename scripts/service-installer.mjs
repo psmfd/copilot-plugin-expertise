@@ -169,11 +169,14 @@ function platformProvider(layout, reservation, records, native, store, bootstrap
     check(result === "ready" || (operation.startsWith("inspect") && result === "upgrade-required"));
     return result;
   }
+  function inspectStop() {
+    return { account: account.lookup(), supervisor: observeForStop() };
+  }
   function inspect(_, __, command) {
     const owner = account.lookup();
-    const supervisor = command === "stop" ? observeForStop() : observe();
+    const supervisor = observe();
     if (!["stopped", "absent"].includes(supervisor)) return { account: owner, supervisor, state: "ready" };
-    const inspection = ["stop", "uninstall"].includes(command) ? "inspect-removal" : "inspect";
+    const inspection = command === "uninstall" ? "inspect-removal" : "inspect";
     const status = exists(layout.state) ? state(inspection) : "absent";
     return { account: owner, supervisor, state: status };
   }
@@ -194,7 +197,7 @@ function platformProvider(layout, reservation, records, native, store, bootstrap
     check(false);
   }
   return {
-    inspect, ready, provision: account.provision,
+    inspect, inspectStop, ready, provision: account.provision,
     initialize: () => state("initialize"), migrate: () => state("migrate"),
     register: () => transition("register", "stopped"), unregister: () => transition("unregister", "absent"),
     start: () => transition("start", "running"), stop: () => transition("stop", "stopped"),

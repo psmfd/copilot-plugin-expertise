@@ -428,3 +428,67 @@ test("a loaded macOS job permits only verified stop before explicit version 2 re
   assert.equal((await administer(["upgrade"], context)).status, "running");
   assert.equal(existsSync(paths.configuration + ".upgrade"), false);
 });
+
+for (const target of ["macos", "debian13"]) {
+  test(target + " stop confirms shutdown with a leftover SQLite journal and preserves private state", async t => {
+    const { first, second, platform, paths } = fixture(t, 34219, target, "arm64");
+    await administer(["install"], first);
+    platform.supervisor = target === "macos" ? "loaded" : "running";
+    let stops = 0;
+    let evidence;
+    platform.stop = () => {
+      stops++;
+      platform.supervisor = "stopped";
+      writeFileSync(paths.database + "-journal", "synthetic rollback journal", { flag: "wx", mode: 0o600 });
+      evidence = snapshot(paths.state);
+    };
+    for (let i = 0; i < 2; i++) {
+      assert.equal((await administer(["stop"], first)).status, "stopped");
+      assert.equal(platform.supervisor, "stopped");
+      assert.equal(snapshot(paths.state), evidence);
+    }
+    assert.equal(stops, 1);
+    for (const op of ["status", "verify", "start", "restart", "upgrade", "uninstall"]) {
+      await assert.rejects(administer([op], op === "upgrade" ? second : first));
+    }
+    assert.equal(snapshot(paths.state), evidence);
+    assert.ok(existsSync(paths.configuration));
+    await assert.rejects(administer(["stop"], { ...first, bootstrap: { verify: () => false } }));
+    platform.account = null;
+    await assert.rejects(administer(["stop"], first));
+  });
+}
+
+test("a journal blocks upgrade recovery without blocking stop or losing pending intent", async t => {
+  const { first, context, platform, paths } = upgradeFixture(t, "running");
+  await administer(["install"], first);
+  platform.ready = () => false;
+  await assert.rejects(administer(["upgrade"], context));
+  const marker = readFileSync(paths.configuration + ".upgrade");
+  assert.equal(JSON.parse(marker).resume, true);
+  writeFileSync(paths.database + "-journal", "synthetic rollback journal", { flag: "wx", mode: 0o600 });
+  const evidence = snapshot(paths.state);
+  platform.supervisor = "auto-restart";
+  assert.equal((await administer(["stop"], context)).status, "stopped");
+  assert.equal((await administer(["stop"], context)).status, "stopped");
+  await assert.rejects(administer(["upgrade"], context));
+  assert.deepEqual(readFileSync(paths.configuration + ".upgrade"), marker);
+  assert.equal(snapshot(paths.state), evidence);
+});
+
+test("restart still inspects private state after its internal stop", async t => {
+  const { first, platform, paths } = fixture(t);
+  await administer(["install"], first);
+  platform.supervisor = "running";
+  const journal = paths.database + "-journal";
+  platform.stop = () => {
+    platform.supervisor = "stopped";
+    writeFileSync(journal, "synthetic rollback journal", { flag: "wx", mode: 0o600 });
+  };
+  let starts = 0;
+  platform.start = () => { starts++; platform.supervisor = "running"; };
+  await assert.rejects(administer(["restart"], first));
+  assert.equal(starts, 0);
+  assert.equal((await administer(["stop"], first)).status, "stopped");
+  assert.equal(readFileSync(journal, "utf8"), "synthetic rollback journal");
+});
