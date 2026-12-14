@@ -38,7 +38,7 @@ test("local and effective directories must agree on all four identifiers and exc
 
 test("an existing directory account requires an exact installer receipt", () => {
   let record = null;
-  const account = accountProvider(mac, reservation, { read: () => record }, () => "present",
+  const account = accountProvider(mac, reservation, { read: name => name === "account.json" ? record : null }, () => "present",
     (_, args) => local[args[2] === "/Groups" ? "group" : args[3] === "UniqueID" ? "passwd" : "primary"]);
   assert.throws(account.lookup);
   const receipt = { installationId: reservation.installationId, account: mac.account, uid: 812, gid: 813 };
@@ -192,6 +192,15 @@ test("native publication preserves occupied destinations and withdraws exact sel
   writeFileSync(stage, "second");
   assert.equal(publish("create"), 1);
   assert.equal(readFileSync(config, "utf8"), "first");
+  assert.equal(publish("uncertain"), 2);
+  assert.equal(readFileSync(config, "utf8"), "second");
+  assert.equal(publish("lock"), 1);
+  assert.equal(existsSync(join(anchor, "lock")), false);
+  assert.equal(publish("lock-cleanup"), 3);
+  mkdirSync(join(anchor, "lock"));
+  assert.equal(publish("lock"), 1);
+  assert.ok(existsSync(join(anchor, "lock")));
+  writeFileSync(stage, "second");
   assert.equal(publish("replace"), 0);
   assert.equal(publish("withdraw"), 0);
   assert.equal(readFileSync(config + ".removing", "utf8"), "second");
@@ -214,3 +223,87 @@ test("offline initialization issues a private localhost identity and refuses rei
     assert.throws(() => initializePrivateTree(paths, policy));
   } finally { process.umask(mask); }
 });
+
+test("receipt interruption leaves a disabled unit retryable on both platforms", () => {
+  const label = "io.github.psmfd.copilot-expertise";
+  const queryMac = (_, args) => args[0] === "print" ?
+    { status: 113, stderr: 'Could not find service "' + label + '"' } :
+    { status: 0, stdout: 'disabled services = {\n "' + label + '" => disabled\n}' };
+  const queryLinux = () => ({ status: 0, stdout: "LoadState=loaded\nActiveState=inactive\nSubState=dead\n" +
+    "MainPID=0\nUnitFileState=disabled\nFragmentPath=" + linux.supervisor });
+  for (const [layout, query] of [[mac, queryMac], [linux, queryLinux]]) {
+    // Registration before receipt creation and withdrawal before receipt deletion.
+    assert.equal(observeSupervisor(layout, false, query), "absent");
+    assert.equal(observeSupervisor(layout, true, query), "stopped");
+  }
+});
+
+test("only the exact provisioning intent permits completing a missing receipt", () => {
+  const values = new Map();
+  const records = { read: key => values.get(key) ?? null, change(key, before, after) {
+    assert.deepEqual(this.read(key), before);
+    values.set(key, after);
+  } };
+  const account = accountProvider(mac, reservation, records, () => "present",
+    (_, args) => local[args[2] === "/Groups" ? "group" : args[3] === "UniqueID" ? "passwd" : "primary"]);
+  assert.throws(account.provision);
+  values.set("account.intent", Buffer.from("{}"));
+  assert.throws(account.provision);
+  values.set("account.intent", Buffer.from(JSON.stringify({ installationId: reservation.installationId,
+    account: mac.account, uid: 812, gid: 813 })));
+  assert.equal(account.lookup(), null);
+  assert.equal(account.provision().dedicated, true);
+  assert.equal(records.read("account.intent"), null);
+});
+
+test("only a known registered service can enter supervisor recovery", () => {
+  for (const [active, sub, pid, enabled, expected] of [
+    ["failed", "failed", 0, "enabled", "failed"],
+    ["active", "running", 17, "disabled", "disabled-running"],
+    ["inactive", "dead", 0, "enabled", "enabled-unloaded"],
+  ]) {
+    const report = () => ({ status: 0, stdout: "LoadState=loaded\nFragmentPath=" + linux.supervisor +
+      "\nActiveState=" + active + "\nSubState=" + sub + "\nMainPID=" + pid + "\nUnitFileState=" + enabled });
+    assert.equal(observeSupervisor(linux, true, report), expected);
+    assert.throws(() => observeSupervisor(linux, false, report));
+  }
+  const label = "io.github.psmfd.copilot-expertise";
+  const query = (_, args) => args[0] === "print" ? { status: 113, stderr: 'Could not find service "' + label + '"' } :
+    { status: 0, stdout: 'disabled services = {\n "' + label + '" => enabled\n}' };
+  assert.equal(observeSupervisor(mac, true, query), "enabled-unloaded");
+  assert.throws(() => observeSupervisor(mac, false, query));
+});
+
+test("a group without a user requires both provisioning records and an exclusive GID", () => {
+  const values = new Map();
+  const receipt = Buffer.from(JSON.stringify({ installationId: reservation.installationId,
+    account: linux.account, uid: 812, gid: 813 }));
+  const records = { read: name => values.get(name) ?? null };
+  let passwd = "root:x:0:0:root:/root:/bin/bash\n";
+  const account = accountProvider(linux, reservation, records, () => "group", (_, args) =>
+    args.at(-1) === "group" ? "root:x:0:\ncopilot-expertise:x:813:\n" : passwd);
+  assert.throws(account.lookup);
+  values.set("account.intent", receipt);
+  assert.throws(account.lookup);
+  values.set("account.group", receipt);
+  assert.equal(account.lookup(), null);
+  passwd += "other:x:814:813::/:/bin/false\n";
+  assert.throws(account.lookup);
+});
+
+for (const target of ["macos", "debian13"]) {
+  test(target + " repeats disable after interruption before either registration receipt change", async t => {
+    const { first, platform } = transaction(t, target);
+    for (const [operation, action, expected] of [
+      ["register", "install", "stopped"], ["unregister", "uninstall", "removed-state-retained"],
+    ]) {
+      const complete = platform[operation];
+      let interrupted = false;
+      platform[operation] = () => { interrupted = true; throw new Error("receipt interrupted"); };
+      await assert.rejects(administer([action], first), /administration refused/);
+      assert.ok(interrupted);
+      platform[operation] = complete;
+      assert.equal((await administer([action], first)).status, expected);
+    }
+  });
+}

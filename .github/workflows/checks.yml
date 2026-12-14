@@ -63,6 +63,7 @@ jobs:
           plutil -lint integrations/launchd/*.plist
           node --test tests/service-{bootstrap,installer,protected-paths,release,supervisor}.test.mjs
         env:
+          EXPERTISE_ANALYZE_MACOS: "1"
           EXPERTISE_TEST_PYTHON: /usr/bin/python3
   lint-pr-title:
     runs-on: ubuntu-24.04

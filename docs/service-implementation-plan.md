@@ -14,7 +14,8 @@ locally and exercised in the integrated guest runs.
 release checks on macOS ARM64. See the
 [Phase 5D results](#phase-5d-integrated-guest-qualification) for privileged coverage.
 [Phase 6 local results](#phase-6-results-and-review-record) are ready for review.
-Publication and hosted CI remain pending.
+[PR #13](https://github.com/psmfd/copilot-plugin-expertise/pull/13) is open against dev.
+See [review remediation](#pr-13-review-remediation) for the approved follow-up.
 M4–M7, live migration and production activation remain unapproved.
 Temporary synthetic host grants have been removed.
 
@@ -84,7 +85,7 @@ passed: implementation approval is still required.
 | --- | --- | --- | --- | --- |
 | M1 | Track scope and ratify production boundaries | Done | M1 execution and contract ratification approved | [#9 filed](https://github.com/psmfd/copilot-plugin-expertise/issues/9); [ADR-004 Accepted](../adrs/004-production-service-boundaries.md); user ratified 2026-12-11; [review PR #11](https://github.com/psmfd/copilot-plugin-expertise/pull/11) |
 | M2 | Wire opt-in native tools against synthetic data | Done | M1 and M2 execution approved | [PR #12](https://github.com/psmfd/copilot-plugin-expertise/pull/12) merged at `32f9141`. Both hosts qualified, 154 tests passed and 18 threads resolved. |
-| M3 | Implement protected runtime and installation | In progress | M1 complete, six-phase plan approved | [Disposable guest results](#phase-5-disposable-results) show a macOS identity blocker and passing Debian ARM64 service checks. |
+| M3 | Implement protected runtime and installation | In progress | M1 complete, six-phase plan approved | [Disposable guest results](#phase-5-disposable-results) are followed by [integrated qualification](#phase-5d-integrated-guest-qualification) and [PR review](#pr-13-review-remediation). |
 | M4 | Implement enrollment, discovery and rotation | Pending approval | M3 | Not delivered |
 | M5 | Implement independent review/publication authority | Pending approval | M3 | Not delivered |
 | M6 | Harden offline inference and operations | Pending approval | M3, M4 | Not delivered |
@@ -836,6 +837,60 @@ unchanged (`REQUALIFICATION_PASS`). No external guest network, host
 shares, production keys or workstation installation. All test guests
 shut down and disposable copies were removed.
 
+### PR 13 review remediation
+
+The [CodeRabbit review](https://github.com/psmfd/copilot-plugin-expertise/pull/13#pullrequestreview-6330336114)
+on `e4da188` raised 17 inline findings and four architecture observations.
+Two observations repeat the expiry and reinstall findings. The other two
+cover independent containment and partial launchd startup. The original
+CodeQL run reported no alerts for Actions, Python or JavaScript/TypeScript.
+It did not cover the native helpers.
+
+| Approved phase | Changes and regression evidence |
+| --- | --- |
+| 1. Release validation and tests | Check [catalog fields](https://github.com/psmfd/copilot-plugin-expertise/pull/13#discussion_r4912803283) before signing, align [bootstrap limits](https://github.com/psmfd/copilot-plugin-expertise/pull/13#discussion_r4912803392) at 4 MiB and use a valid [grammar fixture](https://github.com/psmfd/copilot-plugin-expertise/pull/13#discussion_r4912803428). Test [receipt interruptions](https://github.com/psmfd/copilot-plugin-expertise/pull/13#discussion_r4912803351) on both platforms. |
+| 2. Filesystem recovery | Distinguish [post-rename sync failures](https://github.com/psmfd/copilot-plugin-expertise/pull/13#discussion_r4912803214), undo only a [new lock](https://github.com/psmfd/copilot-plugin-expertise/pull/13#discussion_r4912803233) on sync failure, reverify [moved releases](https://github.com/psmfd/copilot-plugin-expertise/pull/13#discussion_r4912803250), isolate [partial writes](https://github.com/psmfd/copilot-plugin-expertise/pull/13#discussion_r4912803270) and resume [interrupted retirement](https://github.com/psmfd/copilot-plugin-expertise/pull/13#discussion_r4912803334) by checking each surviving pin. |
+| 3. Retained installations | Limit the [TLS expiry exception](https://github.com/psmfd/copilot-plugin-expertise/pull/13#discussion_r4912803297) to offline stop and removal. Require explicit [migration after removal](https://github.com/psmfd/copilot-plugin-expertise/pull/13#discussion_r4912803311). Write [account intent](https://github.com/psmfd/copilot-plugin-expertise/pull/13#discussion_r4912803324) before creation and confirm the group separately. |
+| 4. Supervisor recovery | Recognize registered [failed](https://github.com/psmfd/copilot-plugin-expertise/pull/13#discussion_r4912803416) and [disabled-running](https://github.com/psmfd/copilot-plugin-expertise/pull/13#discussion_r4912803405) units and enabled, unloaded jobs. Verify the definition and confirm stop before offline work. Expose [pending status](https://github.com/psmfd/copilot-plugin-expertise/pull/13#discussion_r4912803371) without package execution. |
+| 5. Trust recovery and analysis | Use distinct offline root purposes for [expired retries](https://github.com/psmfd/copilot-plugin-expertise/pull/13#discussion_r4912803362) and emergency stop. Preserve rollback checks across [reinstall](https://github.com/psmfd/copilot-plugin-expertise/pull/13#discussion_r4912803380). Add manual-build C/C++ CodeQL on Linux and Clang analysis on macOS ARM64. |
+
+**Receipt finding disputed.** Registration and withdrawal disable a job
+that is already offline. The [observer](../scripts/service-supervisor.mjs)
+returns `absent` without a receipt and `stopped` with one for the same
+disabled, unloaded job. Both operations can repeat. See the
+[interruption tests](../tests/service-installer.test.mjs),
+[systemctl disable](https://manpages.debian.org/trixie/systemd/systemctl.1.en.html#disable)
+and [launchctl disable and print-disabled](https://keith.github.io/xcode-man-pages/launchctl.1.html).
+Running or enabled jobs require separate handling.
+
+Local synthetic results on macOS ARM64 with Node 24.17.0 were 254/254
+(246 loopback-only and eight isolated search tests), three additional
+25/25 lifecycle, adapter and administration runs and 52/52 macOS cases
+including Clang analysis. No skips. The offline runtime, launcher, admin
+and hybrid release checks passed with signed Node 24.24.0. See the
+[release](../tests/service-release.test.mjs), [admin](../tests/service-admin.test.mjs)
+and [installer](../tests/service-installer.test.mjs) regressions.
+
+**Disposable requalification.** Approved guest-only root tests used two
+freshly signed synthetic releases per target, no external guest network
+and no host shares. macOS ARM64 exercised enabled but unloaded launchd.
+Debian 13 ARM64 and emulated Debian 13 x64 exercised disabled but running
+systemd units. Each guest repeated release staging, rejected a truncated
+generation stream, installed, recovered supervision, stopped without
+delegation through the independent verifier and started across a cold
+boot. After uninstall, the newer release reused the same key and database
+bytes. Replay failed. A forced retirement collision preserved the marker
+and a simulated interruption with one pinned member already removed
+completed on retry.
+
+One immediate macOS stop after reinstall was refused. The launchd report
+later showed an earlier exit and a running replacement. Stop succeeded
+with the listener present. A further install, start, listener check,
+verify, stop and uninstall passed. The cause of the earlier exit was not
+established. A supervisor PID alone does not prove listener readiness.
+The checks simulate interruption and do not qualify sudden power loss.
+Machine-native Debian x64 and production deployment remain outside scope.
+
 ### Approved scope and decisions
 
 Follow the [ADR-004 platform layout and roles](../adrs/004-production-service-boundaries.md#protected-installation-and-layout).
@@ -1120,7 +1175,8 @@ Positive fixture retrieval was tested by the synthetic search suite. The
 VS Code default-mode check covered packaging only. The native VS Code
 callback evidence above covers opt-in service mode. No live snapshot was
 opened or replaced. These checks do not qualify a new operator installation.
-Phase 6A–6F is approved locally. Further grants and publication require separate approval.
+The five PR review phases, disposable requalification, commit, push and PR
+updates were approved. Merge and production activation remain separate.
 
 ### M1 authorization advisory
 

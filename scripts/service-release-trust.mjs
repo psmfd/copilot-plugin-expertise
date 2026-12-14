@@ -3,11 +3,12 @@ import { spawnSync } from "node:child_process";
 import { lstatSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { controlSupervisor, observeSupervisor } from "./service-supervisor.mjs";
 import { keyId } from "../service/hybrid-signatures.mjs";
 import { exactKeys, parseMetadata, validGeneration } from "../service/installation-manifest.mjs";
 import { platformLayout } from "../service/platform-layout.mjs";
 import { digestProtectedFile, readProtectedMetadata } from "../service/protected-paths.mjs";
-import { checkCheckpoint, digest256, encode, requireRelease as check, verifyAuthority } from "./service-release-policy.mjs";
+import { checkCheckpoint, digest256, encode, requireRelease as check, verifyAuthority, verifyRecovery } from "./service-release-policy.mjs";
 import { verifyRelease, verifyRetained } from "./service-release-verifier.mjs";
 
 export function initialTrust(roots, delegation, now) {
@@ -46,6 +47,15 @@ export function dispatchVerified(args, inputs, io) {
     (deploy && args.length === 2 && option === "--dry-run")));
   const bytes = io.read();
   const previous = readTrust(bytes, roots);
+  const retry = previous.pending === "restore" ? "upgrade" : previous.pending;
+  if (previous.pending) {
+    check(generation === previous.active.generation);
+    if (action === "status") {
+      return { command: action, status: retry + "-incomplete", dryRun: false };
+    }
+    check(action === retry);
+  }
+  if (inputs.resume) check(previous.pending && action === retry);
   const directory = name => join(layout.runtime, "releases", name);
   const { verified, authority } = verifyRelease({ ...inputs, directory: directory(generation), previous });
   const next = verified.selection;
@@ -54,9 +64,13 @@ export function dispatchVerified(args, inputs, io) {
   check(authority.digest === previous.authority.digest);
   const changed = previous.active?.digest !== next.digest;
   if (changed) check(inputs.approvedCatalog === next.digest);
-  if (previous.pending) check(!changed && previous.pending === action);
-  if (changed) check(action === "preflight" || action === (previous.active ? "upgrade" : "install"));
-  const retained = changed ? previous.active : previous.retained;
+  if (previous.pending) check(!changed);
+  // The high-water mark survives uninstall. The verified operator's dry run
+  // independently checks the receipt, retained state and supervisor.
+  const installed = changed && previous.active && io.hasSelection();
+  if (changed) check(action === "preflight" || action === "upgrade" || (!installed && action === "install"));
+  if (changed && action === "upgrade") check(previous.active);
+  const retained = changed ? (installed ? previous.active : null) : previous.retained;
   const prior = retained && verifyRetained({ ...inputs, previous: { ...previous, retained },
     directory: directory(retained.generation) });
   const request = { target: layout.target, arch: layout.arch, reservation, selected: evidence(verified),
@@ -66,7 +80,8 @@ export function dispatchVerified(args, inputs, io) {
     const preflight = io.run(operator, { ...request, args: [action, "--dry-run"] });
     check(preflight.command === action && preflight.dryRun === true && preflight.status === "ready");
   }
-  const pending = { ...previous, authority, active: next, retained, pending: changed ? action : previous.pending };
+  const intent = action === "upgrade" && !installed ? "restore" : action;
+  const pending = { ...previous, authority, active: next, retained, pending: changed ? intent : previous.pending };
   const checkpoint = encode(pending);
   if (!preview && deploy && !checkpoint.equals(bytes)) io.commit(bytes, checkpoint);
   const result = io.run(operator, { ...request, args });
@@ -87,6 +102,16 @@ function execute(program, args, input) {
 
 // Initial verifier, interpreter, root pins, ACL probe and writer are
 // provisioned independently. No options from the application or desktop.
+export function stageLocation(layout, name) {
+  check(validGeneration(name));
+  const source = join(layout.runtime, "incoming", name);
+  const destination = join(layout.runtime, "releases", name);
+  const exists = path => Boolean(lstatSync(path, { throwIfNoEntry: false }));
+  const moved = !exists(source);
+  check(moved === exists(destination));
+  return { directory: moved ? destination : source, operation: moved ? "restage" : "stage" };
+}
+
 export function trustedOperation(args, trusted) {
   const { target, arch, writerPin, delegation, roots } = trusted;
   const verifier = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -108,6 +133,10 @@ export function trustedOperation(args, trusted) {
   check(digestProtectedFile(writer, policy, 4194304, 0o555).sha256 === writerPin);
   const record = join(layout.runtime, "release-trust.json");
   const io = {
+    hasSelection() {
+      return [layout.configuration, layout.configuration + ".upgrade", layout.configuration + ".removing"]
+        .some(path => Boolean(lstatSync(path, { throwIfNoEntry: false })));
+    },
     read() {
       const bytes = readProtectedMetadata(record, policy, 65536);
       check(digestProtectedFile(record, policy, 65536, 0o600).sha256 === digest256(bytes));
@@ -127,6 +156,9 @@ export function trustedOperation(args, trusted) {
   const preview = ["preflight", "verify", "status"].includes(args[0]) || args[1] === "--dry-run";
   if (!preview) execute(writer, ["lock"]);
   try {
+    if (args.length === 1 && args[0] === "emergency-stop") {
+      return containInstallation({ ...trusted, layout, policy, now }, io.read());
+    }
     if (args.length === 1 && args[0] === "initialize-trust") {
       check(trusted.firstProvisioning === true);
       return io.commit(null, encode(initialTrust(roots, delegation, now)));
@@ -136,15 +168,50 @@ export function trustedOperation(args, trusted) {
       const previous = readTrust(io.read(), roots);
       const name = trusted.generation;
       check(validGeneration(name) && !previous.pending);
-      const directory = join(layout.runtime, "incoming", name);
+      const { directory, operation } = stageLocation(layout, name);
       const result = verifyRelease({ ...trusted, layout, policy, previous, directory, now });
       check(result.authority.digest === previous.authority.digest &&
         result.verified.selection.generation === name && result.verified.selection.digest === trusted.approvedCatalog);
-      execute(writer, ["stage", name]);
+      execute(writer, [operation, name]);
       return;
     }
     return dispatchVerified(args, { ...trusted, layout, policy, now }, io);
   } finally {
     if (!preview) execute(writer, ["unlock"]);
   }
+}
+
+// Runs entirely in the independently provisioned verifier. Never load an
+// operator from a revoked or expired release to contain an installation.
+export function containInstallation({ layout, policy, roots, reservation, containment, now }, bytes,
+  query = (program, args) => spawnSync(program, args, {
+    encoding: "utf8", cwd: "/", env: { LC_ALL: "C" }, timeout: 20000, killSignal: "SIGKILL",
+  }), control = controlSupervisor) {
+  const state = readTrust(bytes, roots);
+  check(state.active);
+  const { installationId } = reservation;
+  const grant = verifyRecovery("contain", containment, roots, bytes, installationId, now);
+  const receipt = join(dirname(layout.configuration), "registered.json");
+  const expected = digest256(encode({ installationId, unit: layout.supervisor }));
+  function verify() {
+    check(digestProtectedFile(receipt, policy, 16384, 0o600).sha256 === expected);
+    check(digestProtectedFile(layout.supervisor, policy, 4194304, 0o444).sha256 === grant.definition);
+    return true;
+  }
+  function observe() {
+    verify();
+    return observeSupervisor(layout, true, query);
+  }
+  const before = observe();
+  if (before !== "stopped") {
+    const operation = before === "failed" ? "reset-failed" :
+      before === "enabled-unloaded" && layout.target === "macos" ? "disable-only" : "stop";
+    control(layout.target, layout.arch, operation, verify);
+    for (let i = 0; i < 20; i++) {
+      if (observe() === "stopped") break;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    }
+  }
+  check(observe() === "stopped");
+  return { command: "emergency-stop", status: "stopped", dryRun: false };
 }

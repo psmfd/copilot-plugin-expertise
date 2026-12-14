@@ -22,7 +22,8 @@ static unsigned number(const char *s) {
 
 // Require four independent negative results before provisioning. Reject
 // partial records and reverse mappings to a different principal.
-static bool lookup(uid_t uid, gid_t gid) {
+enum identity { FREE, GROUP_ONLY, PRESENT };
+static enum identity lookup(uid_t uid, gid_t gid) {
     errno = 0;
     struct passwd *user = getpwnam(ACCOUNT);
     bool found = user != NULL;
@@ -35,11 +36,12 @@ static bool lookup(uid_t uid, gid_t gid) {
     require_ok(found ? user && !strcmp(user->pw_name, ACCOUNT) : !user && !errno);
     errno = 0;
     struct group *group = getgrnam(ACCOUNT);
-    require_ok(found ? group && group->gr_gid == gid && (!group->gr_mem || !group->gr_mem[0])
-                     : !group && !errno);
+    bool grouped = group != NULL;
+    require_ok(grouped ? group->gr_gid == gid && (!group->gr_mem || !group->gr_mem[0])
+                       : !found && !errno);
     errno = 0;
     group = getgrgid(gid);
-    require_ok(found ? group && !strcmp(group->gr_name, ACCOUNT) : !group && !errno);
+    require_ok(grouped ? group && !strcmp(group->gr_name, ACCOUNT) : !group && !errno);
 #ifdef __linux__
     if (found) {
         gid_t groups[2];
@@ -47,7 +49,7 @@ static bool lookup(uid_t uid, gid_t gid) {
         require_ok(getgrouplist(ACCOUNT, gid, groups, &n) == 1 && n == 1 && groups[0] == gid);
     }
 #endif
-    return found;
+    return found ? PRESENT : grouped ? GROUP_ONLY : FREE;
 }
 
 static void directory(const char *root, const char *name) {
@@ -62,8 +64,8 @@ static void directory(const char *root, const char *name) {
 
 static void state(uid_t uid, gid_t gid, char **args) {
     const char *op = args[1];
-    require_ok(!strcmp(op, "inspect") || !strcmp(op, "initialize") || !strcmp(op, "migrate"));
-    require_ok(lookup(uid, gid));
+    require_ok(!strcmp(op, "inspect") || !strcmp(op, "inspect-removal") || !strcmp(op, "initialize") || !strcmp(op, "migrate"));
+    require_ok(lookup(uid, gid) == PRESENT);
     close(protected_open(NODE, false));
     close(protected_open(WORKER, false));
     if (!strcmp(op, "initialize")) {
@@ -77,7 +79,7 @@ static void state(uid_t uid, gid_t gid, char **args) {
         require_ok(mkdirat(parent, name, 0700) == 0);
         int fd = openat(parent, name, O_DIRECTORY | O_RDONLY | O_NOFOLLOW);
         protected_object(fd, true, false);
-        require_ok(fchown(fd, uid, gid) == 0 && fsync(fd) == 0 && fsync(parent) == 0);
+        require_ok(fd >= 0 && fchown(fd, uid, gid) == 0 && fsync(fd) == 0 && fsync(parent) == 0);
         close(fd);
         close(parent);
     }
@@ -112,12 +114,12 @@ int main(int argc, char **argv) {
     } else if (argc == 2 && (!strcmp(argv[1], "lock") || !strcmp(argv[1], "unlock"))) {
         int parent = protected_open(RUNTIME, true);
         const char *name = ".admin-lock";
-        if (!strcmp(argv[1], "lock")) require_ok(mkdirat(parent, name, 0700) == 0);
-        else require_ok(unlinkat(parent, name, AT_REMOVEDIR) == 0);
-        require_ok(fsync(parent) == 0);
+        if (!strcmp(argv[1], "lock")) acquire_lock(parent, name);
+        else require_ok(unlinkat(parent, name, AT_REMOVEDIR) == 0 && fsync(parent) == 0);
         close(parent);
     } else if (argc == 4 && !strcmp(argv[1], "lookup")) {
-        puts(lookup(number(argv[2]), number(argv[3])) ? "present" : "free");
+        enum identity status = lookup(number(argv[2]), number(argv[3]));
+        puts(status == PRESENT ? "present" : status == GROUP_ONLY ? "group" : "free");
     } else {
         require_ok(argc == 5);
         state(number(argv[2]), number(argv[3]), argv);

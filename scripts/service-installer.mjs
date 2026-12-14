@@ -2,7 +2,7 @@
 // No process arguments, environment or package metadata can create authority.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { lstatSync, readFileSync } from "node:fs";
+import { closeSync, constants, fsyncSync, lstatSync, openSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { platformLayout } from "../service/platform-layout.mjs";
@@ -34,6 +34,13 @@ function run(program, args, input) {
   return result.stdout;
 }
 
+function syncDirectory(path, policy) {
+  if (!exists(path)) return;
+  verifyProtectedDirectory(path, policy);
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_DIRECTORY);
+  try { fsyncSync(fd); } finally { closeSync(fd); }
+}
+
 function recordProvider(layout, policy, native, write) {
   const parent = dirname(layout.configuration);
   function read(name) {
@@ -55,7 +62,13 @@ function recordProvider(layout, policy, native, write) {
     check(sha(read(name)) === sha(after));
   }
   return {
-    read, change, lock: () => native("lock"), unlock: () => native("unlock"),
+    read, change, reconcile() {
+      // Reconfirm earlier renames under the admin lock before consuming
+      // selection, withdrawal or bootstrap state on any mutating retry.
+      for (const path of [parent, layout.runtime, layout.generations, dirname(layout.supervisor)]) {
+        syncDirectory(path, policy);
+      }
+    }, lock: () => native("lock"), unlock: () => native("unlock"),
     withdraw: before => write(["service-config.json", sha(before), "withdraw"]),
   };
 }
@@ -94,8 +107,11 @@ function generationProvider(layout, policy, native, releaseFor, executable) {
     verify(layout, record);
   }
   function retire(_, record) {
-    if (!exists(destination(record))) return;
-    verify(layout, record);
+    if (exists(destination(record))) verify(layout, record);
+    else if (!exists(join(layout.generations, ".retiring-" + record.generation))) {
+      syncDirectory(layout.generations, policy);
+      return;
+    }
     run(tool(record), ["--retire", record.generation]);
     check(!exists(destination(record)));
   }
@@ -113,22 +129,26 @@ function platformProvider(layout, reservation, records, native, store, bootstrap
     return observeSupervisor(layout, Boolean(registered), command);
   }
   function state(operation) {
-    check(account.lookup() && observe() !== "running");
+    check(account.lookup() && ["stopped", "absent"].includes(observe()));
     const result = native(operation, String(serviceUid), String(serviceGid), installationId);
-    check(result === "ready" || (operation === "inspect" && result === "upgrade-required"));
+    check(result === "ready" || (operation.startsWith("inspect") && result === "upgrade-required"));
     return result;
   }
-  function inspect() {
+  function inspect(_, __, command) {
     const owner = account.lookup();
     const supervisor = observe();
-    if (supervisor === "running") return { account: owner, supervisor, state: "ready" };
-    const status = exists(layout.state) ? state("inspect") : "absent";
+    if (!["stopped", "absent"].includes(supervisor)) return { account: owner, supervisor, state: "ready" };
+    const inspection = ["stop", "uninstall"].includes(command) ? "inspect-removal" : "inspect";
+    const status = exists(layout.state) ? state(inspection) : "absent";
     return { account: owner, supervisor, state: status };
   }
   function transition(operation, expected) {
     const selected = store.current();
     check(selected && account.lookup());
-    controlSupervisor(target, arch, operation, () => bootstrap.verify(selected), bootstrap, selected);
+    const before = observe();
+    const recovery = operation === "stop" && before === "failed" ? "reset-failed" :
+      operation === "stop" && target === "macos" && before === "enabled-unloaded" ? "disable-only" : operation;
+    controlSupervisor(target, arch, recovery, () => bootstrap.verify(selected), bootstrap, selected);
     if (operation === "register") records.change("registered.json", null, receipt);
     if (operation === "unregister") records.change("registered.json", receipt, null);
     // Supervisors may acknowledge a request before publishing the new PID.

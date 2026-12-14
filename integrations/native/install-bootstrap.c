@@ -7,7 +7,7 @@
 static void verify(int fd, mode_t mode, const char *pin) {
     struct stat st;
     protected_object(fd, false, false);
-    require_ok(fstat(fd, &st) == 0 && (st.st_mode & 07777) == mode &&
+    require_ok(fd >= 0 && fstat(fd, &st) == 0 && (st.st_mode & 07777) == mode &&
                st.st_size > 0 && st.st_size <= 4194304 && lseek(fd, 0, SEEK_SET) == 0);
     check_digest(fd, pin);
 }
@@ -20,7 +20,7 @@ int main(int argc, char **argv) {
     bool selection = !strcmp(name, SELECTION);
     bool removal = !strcmp(name, SELECTION ".removing");
     bool record = !strcmp(name, SELECTION ".upgrade") || removal ||
-                  !strcmp(name, "account.json") || !strcmp(name, "registered.json");
+                  !strcmp(name, "account.group") || !strcmp(name, "account.intent") || !strcmp(name, "account.json") || !strcmp(name, "registered.json");
     bool executable = !strcmp(name, "launcher");
     bool binding = false;
 #ifdef __APPLE__

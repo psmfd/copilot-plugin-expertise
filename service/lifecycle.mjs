@@ -8,14 +8,14 @@ function reject() {
   throw new Error("Service startup refused.");
 }
 
-export function readServiceIdentity(layout, policy, installationId) {
+export function readServiceIdentity(layout, policy, installationId, offlineRemoval = false) {
   const cert = readProtectedMetadata(layout.certificate, policy, 65536);
   const key = readProtectedMetadata(layout.key, policy, 16384);
   try {
     const leaf = new X509Certificate(cert);
     const now = Date.now();
     if (leaf.ca || leaf.checkHost("localhost", { wildcards: false }) !== "localhost" ||
-        !(leaf.validFromDate.getTime() <= now && now < leaf.validToDate.getTime()) ||
+        !(leaf.validFromDate.getTime() <= now && (offlineRemoval || now < leaf.validToDate.getTime())) ||
         !leaf.checkPrivateKey(createPrivateKey(key))) reject();
     createSecureContext({ cert, key, minVersion: "TLSv1.2" });
     return {

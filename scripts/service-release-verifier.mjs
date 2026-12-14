@@ -2,10 +2,10 @@
 // paths are data only. No import, extraction hook or execution during checks.
 import { join } from "node:path";
 import { verifyPair } from "../service/hybrid-signatures.mjs";
-import { digestProtectedFile, readProtectedMetadata } from "../service/protected-paths.mjs";
+import { digestProtectedFile } from "../service/protected-paths.mjs";
 import { verifyRuntime } from "../service/runtime-verification.mjs";
 import { documentFiles, inventory, inventoryEntry, readDocument, verifyNames } from "./service-release-files.mjs";
-import { authorizeSelection, digest384, encode, matchSelection, requireRelease as check, verifyAuthority, verifyCatalog } from "./service-release-policy.mjs";
+import { authorizeSelection, digest384, encode, matchSelection, requireRelease as check, verifyAuthority, verifyCatalog, verifyRecovery } from "./service-release-policy.mjs";
 
 function inspectRelease(directory, layout, policy, authenticated) {
   const { data, publicKey, selection } = authenticated;
@@ -30,22 +30,26 @@ function inspectRelease(directory, layout, policy, authenticated) {
   const source = join(directory, "runtime");
   verifyRuntime(source, layout, { generation, manifestSha256, publicKey }, policy);
   const pins = {};
-  const bootstrap = {};
   for (const path of names) {
     const [group, name] = path.split("/");
     if (group !== "bootstrap" && !["platform", "install-bootstrap", "stage-generation"].includes(name)) continue;
     const file = join(directory, path);
     pins[name] = digestProtectedFile(file, policy, 4194304, name === "definition" ? 0o444 : 0o555).sha256;
-    if (group === "bootstrap") bootstrap[name] = readProtectedMetadata(file, policy, 262144);
   }
-  return { selection, source, publicKey, pins, files: bootstrap };
+  return { selection, source, publicKey, pins };
 }
 
 // The protected caller supplies a trusted clock, pinned roots, and the
 // previous protected checkpoint. Null means explicit first provisioning.
-export function verifyRelease({ directory, layout, policy, roots, delegation, previous, rollback, now }) {
+export function verifyRelease({ directory, layout, policy, roots, delegation, previous, rollback, now, resume, reservation }) {
   const authority = verifyAuthority(delegation, roots, previous === null ? null : previous.authority, now);
-  const catalog = verifyCatalog(readDocument(directory, "catalog", policy), authority, layout, now);
+  let accepted = null;
+  if (resume) {
+    check(previous?.pending && previous.authority.digest === authority.state.digest);
+    verifyRecovery("resume", resume, roots, encode(previous), reservation.installationId, now);
+    accepted = previous.active.digest;
+  }
+  const catalog = verifyCatalog(readDocument(directory, "catalog", policy), authority, layout, now, accepted);
   authorizeSelection(catalog.selection, previous === null ? null : previous.active, rollback, roots, now);
   const verified = inspectRelease(directory, layout, policy, catalog);
   return { verified, authority: authority.state };

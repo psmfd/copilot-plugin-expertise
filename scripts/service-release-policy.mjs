@@ -3,6 +3,7 @@
 import { createHash } from "node:crypto";
 import { keyId, verifyPair } from "../service/hybrid-signatures.mjs";
 import { exactKeys, parseMetadata, validDigest, validGeneration } from "../service/installation-manifest.mjs";
+import { validInstallationId } from "../service/service-config.mjs";
 import { platformLayout } from "../service/platform-layout.mjs";
 
 const product = "copilot-plugin-expertise";
@@ -38,6 +39,23 @@ export function catalogRecord({ target, arch, version, generation, sequence, val
     manifestSha256, operatorSha384, files, minVerifier, schema };
 }
 
+// Offline root authorization is scoped to one checkpoint and installation.
+// Neither purpose authorizes another catalog, installation or operation.
+export function recoveryRecord(checkpoint, installationId, validFrom, expires, definition = null) {
+  return { ...header, checkpoint: digest384(checkpoint), installationId, validFrom, expires, definition };
+}
+
+export function verifyRecovery(purpose, document, roots, checkpoint, installationId, now) {
+  check(["resume", "contain"].includes(purpose) && validInstallationId(installationId));
+  verifyPair(purpose, document.bytes, document.signatures, roots);
+  const grant = parseMetadata(document.bytes, 4096);
+  fields(grant, ["checkpoint", "installationId", "validFrom", "expires", "definition"]);
+  check(grant.checkpoint === digest384(checkpoint) && grant.installationId === installationId &&
+    positive(now) && positive(grant.validFrom) && positive(grant.expires) && grant.validFrom <= now &&
+    now < grant.expires && (purpose === "contain" ? validDigest(grant.definition) : grant.definition === null));
+  return grant;
+}
+
 export function rollbackRecord(active, next, expires) {
   return { ...header, from: active.digest, to: digest384(next), expires };
 }
@@ -68,24 +86,31 @@ function versionParts(value) {
   return value.split(".").map(Number);
 }
 
-export function verifyCatalog(document, authority, layout, now, retainedDigest = null) {
-  const { bytes, signatures } = document;
-  const data = parseMetadata(bytes, 262144);
-  fields(data, ["target", "arch", "version", "generation", "sequence", "validFrom", "expires", "signer",
-    "manifestSha256", "operatorSha384", "files", "minVerifier", "schema"]);
-  check(hash(data.signer) && authority.keys.has(data.signer));
-  const publicKey = authority.keys.get(data.signer);
-  verifyPair("catalog", bytes, signatures, publicKey);
-  // Only the exact previously accepted bytes may outlive catalog expiry
-  // for retirement. The signing pair must still be explicitly authorized.
-  if (retainedDigest !== null) check(digest384(bytes) === retainedDigest);
-  temporal(data, retainedDigest === null ? now : data.validFrom);
+export function validateCatalog(data, layout) {
+  // Static checks only. A release can be built before its validity window.
+  temporal(data, data.validFrom);
+  check(hash(data.signer));
   platformLayout(data.target, data.arch);
   versionParts(data.version);
   check(data.target === layout.target && data.arch === layout.arch && validGeneration(data.generation) &&
     !data.generation.startsWith("synthetic-") && validDigest(data.manifestSha256) &&
     hash(data.operatorSha384) && positive(data.minVerifier) && data.minVerifier <= verifierVersion &&
     positive(data.schema) && Array.isArray(data.files));
+}
+
+export function verifyCatalog(document, authority, layout, now, retainedDigest = null) {
+  const { bytes, signatures } = document;
+  const data = parseMetadata(bytes, 262144);
+  fields(data, ["target", "arch", "version", "generation", "sequence", "validFrom", "expires", "signer",
+    "manifestSha256", "operatorSha384", "files", "minVerifier", "schema"]);
+  validateCatalog(data, layout);
+  check(authority.keys.has(data.signer));
+  const publicKey = authority.keys.get(data.signer);
+  verifyPair("catalog", bytes, signatures, publicKey);
+  // Only exact accepted bytes may outlive expiry for retirement or
+  // root-authorized resumption. Always require current signer authority.
+  if (retainedDigest !== null) check(digest384(bytes) === retainedDigest && now >= data.validFrom);
+  temporal(data, retainedDigest === null ? now : data.validFrom);
   const { version, generation, sequence, schema, signer, manifestSha256 } = data;
   return { data, publicKey, selection: { version, generation, sequence, schema, signer, manifestSha256,
     digest: digest384(bytes) } };
@@ -97,7 +122,7 @@ export function checkCheckpoint({ authority, active, retained, pending }) {
   check(exactKeys(authority, ["sequence", "digest", "revoked"]) && positive(authority.sequence) &&
     hash(authority.digest) && Array.isArray(authority.revoked) && authority.revoked.length <= 256 &&
     authority.revoked.every(hash) && unique(authority.revoked));
-  check([null, "install", "upgrade"].includes(pending) && (pending === null || active !== null) &&
+  check([null, "install", "upgrade", "restore"].includes(pending) && (pending === null || active !== null) &&
     (pending === "upgrade") === (retained !== null));
   for (const item of [active, retained]) {
     if (item === null) continue;

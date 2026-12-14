@@ -12,26 +12,35 @@ int main(int argc, char **argv) {
     umask(0077);
     int root = protected_open(RUNTIME, true);
     if (argc == 2 && !strcmp(argv[1], "lock")) {
-        require_ok(mkdirat(root, LOCK, 0700) == 0);
+        acquire_lock(root, LOCK);
+        close(root);
+        return 0;
     } else if (argc == 2 && !strcmp(argv[1], "unlock")) {
         require_ok(unlinkat(root, LOCK, AT_REMOVEDIR) == 0);
-    } else if (argc == 3 && !strcmp(argv[1], "stage")) {
+    } else if (argc == 3 && (!strcmp(argv[1], "stage") || !strcmp(argv[1], "restage"))) {
         const char *name = argv[2];
         const char *allowed = "abcdefghijklmnopqrstuvwxyz0123456789_-";
         size_t n = strlen(name);
         require_ok(n > 0 && n <= 64 && strspn(name, allowed) == n && name[0] != '-' && name[0] != '_');
         int incoming = protected_open(RUNTIME "/incoming", true);
         int releases = protected_open(RUNTIME "/releases", true);
-        int fd = openat(incoming, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+        bool moved = !strcmp(argv[1], "restage");
+        struct stat source;
+        if (moved) require_ok(fstatat(incoming, name, &source, AT_SYMLINK_NOFOLLOW) < 0 && errno == ENOENT);
+        int fd = openat(moved ? releases : incoming, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+        require_ok(fd >= 0);
         protected_object(fd, true, false);
         struct stat st;
         require_ok(fstat(fd, &st) == 0 && (st.st_mode & 07777) == 0755);
+        if (!moved) {
 #ifdef __APPLE__
         require_ok(renameatx_np(incoming, name, releases, name, RENAME_EXCL) == 0);
 #else
         require_ok(renameat2(incoming, name, releases, name, RENAME_NOREPLACE) == 0);
 #endif
-        require_ok(fsync(releases) == 0 && fsync(incoming) == 0);
+        }
+        sync_publication(releases);
+        sync_publication(incoming);
         close(fd);
         close(incoming);
         close(releases);
@@ -48,6 +57,7 @@ int main(int argc, char **argv) {
         char tmp[64];
         snprintf(tmp, sizeof(tmp), ".trust-%08x%08x", arc4random(), arc4random());
         int fd = openat(root, tmp, O_CREAT | O_EXCL | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0600);
+        require_ok(fd >= 0);
         protected_object(fd, false, false);
         char buf[4096];
         size_t size = 0;

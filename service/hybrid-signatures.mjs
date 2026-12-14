@@ -12,7 +12,7 @@ function check(ok) {
 }
 
 export function algorithms(purpose) {
-  if (["authority", "rollback"].includes(purpose)) return root;
+  if (["authority", "rollback", "resume", "contain"].includes(purpose)) return root;
   if (["manifest", "operator", "catalog"].includes(purpose)) return release;
   throw new Error("Unknown signature purpose.");
 }

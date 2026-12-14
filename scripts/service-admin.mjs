@@ -21,11 +21,11 @@ function binding(config, reservation) {
   }
 }
 
-function inspect(platform, layout, reservation) {
-  const { account, state, supervisor } = platform.inspect(layout, reservation);
+function inspect(platform, layout, reservation, command) {
+  const { account, state, supervisor } = platform.inspect(layout, reservation, command);
   requireValid(["absent", "ready", "upgrade-required"].includes(state) &&
-    ["absent", "stopped", "running"].includes(supervisor));
-  // null means the provider has checked the name, UID and GID are all free.
+    ["absent", "stopped", "running", "failed", "disabled-running", "enabled-unloaded"].includes(supervisor));
+  // Only provisioning can complete a free or verified pending reservation.
   if (account !== null) {
     requireValid(account?.name === layout.account && account.uid === reservation.serviceUid &&
       account.gid === reservation.serviceGid && account.nonLogin === true &&
@@ -47,7 +47,7 @@ async function execute(command, dryRun, { target, arch, reservation, store, plat
   const deploy = ["install", "upgrade", "preflight"].includes(command);
   const current = store.current(layout);
   if (current) binding(current, reservation);
-  const check = () => inspect(platform, layout, reservation);
+  const check = () => inspect(platform, layout, reservation, command);
   let observed = check();
   const result = status => Object.freeze({ command, status, dryRun });
   const transition = async (operation, expected) => {
@@ -76,7 +76,19 @@ async function execute(command, dryRun, { target, arch, reservation, store, plat
   if (!current) {
     requireValid(observed.supervisor === "absent");
     if (["status", "uninstall"].includes(command)) return result("absent");
-    requireValid(command === "install" || command === "preflight");
+    requireValid(command === "install" || command === "preflight" ||
+      (command === "upgrade" && observed.account && observed.state !== "absent"));
+  }
+  if (["failed", "disabled-running", "enabled-unloaded"].includes(observed.supervisor)) {
+    if (command === "status") return result("recovery-required");
+    // A failed stop or start inside an upgrade leaves the verifier pinned
+    // to that upgrade. Reconcile only the exact interrupted transaction.
+    const retry = command === "upgrade" && pending && !dryRun &&
+      pending.next.generation === release.generation && pending.next.manifestSha256 === release.manifestSha256;
+    requireValid(current && observed.account && (command === "stop" || retry));
+    if (retry) binding(pending.next, reservation);
+    verifyBootstrap(current);
+    await transition("stop", "stopped");
   }
   if (command === "stop") {
     if (observed.supervisor === "running") await transition("stop", "stopped");
@@ -137,7 +149,8 @@ async function execute(command, dryRun, { target, arch, reservation, store, plat
   if (current && !same && !pending) store.begin(layout, current, next, resume);
   if (!same && observed.supervisor === "running") await transition("stop", "stopped");
   if (observed.state === "upgrade-required") {
-    requireValid(command === "upgrade" && observed.supervisor === "stopped");
+    requireValid(command === "upgrade" && (observed.supervisor === "stopped" ||
+      (!current && observed.supervisor === "absent")));
     await platform.migrate(layout, reservation);
     observed = check();
   }

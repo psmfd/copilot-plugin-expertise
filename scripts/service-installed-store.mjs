@@ -72,7 +72,7 @@ export function installedStore(records, generations) {
   }
   async function exclusive(action) {
     records.lock();
-    try { return await action(); }
+    try { records.reconcile?.(); return await action(); }
     finally { records.unlock(); }
   }
   return Object.freeze({ ...generations, current, removing, pending, begin, select, finish, remove, exclusive });

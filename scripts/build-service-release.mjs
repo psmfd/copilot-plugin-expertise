@@ -5,7 +5,7 @@ import { algorithms, keyId, verifyPair } from "../service/hybrid-signatures.mjs"
 import { schemaVersion } from "../service/migrations.mjs";
 import { verifyRuntime } from "../service/runtime-verification.mjs";
 import { verifyProtectedDirectory } from "../service/protected-paths.mjs";
-import { catalogRecord, digest256, digest384, encode, requireRelease as check } from "./service-release-policy.mjs";
+import { catalogRecord, validateCatalog, digest256, digest384, encode, requireRelease as check } from "./service-release-policy.mjs";
 import { inventory, inventoryEntry, modeFor } from "./service-release-files.mjs";
 
 const source = fileURLToPath(new URL("../", import.meta.url));
@@ -73,10 +73,12 @@ export function buildRelease({ runtime, native, pins, output, metadata, signOper
     const signer = keyId("catalog", publicKey);
     const operator = { format: 1, target, arch, generation, signer,
       files: files.filter(entry => entry.path.startsWith("operator/")) };
-    const operatorSha384 = digest384(writeSignedDocument(output, "operator", operator, signOperator, publicKey));
+    const operatorSha384 = digest384(encode(operator));
+    const fields = { ...metadata, target, arch, generation, signer, manifestSha256, operatorSha384, schema: schemaVersion };
+    validateCatalog(catalogRecord({ ...fields, files }), layout);
+    writeSignedDocument(output, "operator", operator, signOperator, publicKey);
     const sorted = inventory(layout).map(path => files.find(file => file.path === path) ?? inventoryEntry(output, path, destination));
-    const catalog = catalogRecord({ ...metadata, target, arch, generation, signer, manifestSha256,
-      operatorSha384, files: sorted, schema: schemaVersion });
+    const catalog = catalogRecord({ ...fields, files: sorted });
     writeSignedDocument(output, "catalog", catalog, signCatalog, publicKey);
     for (const dir of directories) chmodSync(dir, 0o755);
     chmodSync(output, 0o755);

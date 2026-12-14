@@ -94,8 +94,8 @@ proves the verification flow only. Never run this checkout as root.
 
 The [signature policy](../service/hybrid-signatures.mjs) requires both
 signatures over the same purpose-prefixed bytes. There is no single-key
-fallback. The offline root uses Ed25519 and SLH-DSA-SHA2-192s for delegation
-and rollback. A delegated release signer uses Ed25519 and ML-DSA-65 for
+fallback. The offline root uses Ed25519 and SLH-DSA-SHA2-192s for delegation,
+rollback, resumption and containment. A delegated release signer uses Ed25519 and ML-DSA-65 for
 the runtime manifest, operator inventory and target-specific catalog.
 See [FIPS 204](https://csrc.nist.gov/pubs/fips/204/final),
 [FIPS 205](https://csrc.nist.gov/pubs/fips/205/final) and
@@ -134,9 +134,10 @@ See [FIPS 204](https://csrc.nist.gov/pubs/fips/204/final),
    authority changes as well as dispatch. Preserve the original bytes
    and obtain independent recovery instructions. Never reset the sequence
    or use first provisioning to work around a refusal.
-5. Overlap old and new signing authority through retirement. Only the
-   exact retained catalog can expire during retirement, and its key pair
-   must still be authorized. A compromised or revoked prior signer may
+5. Overlap old and new signing authority through retirement. The exact
+   retained catalog may expire during retirement if its key pair remains
+   authorized. A pending selection requires separate consent after expiry.
+   A compromised or revoked prior signer may
    require independent recovery. A lower or equal software version needs
    a fresh generation, higher sequence, unchanged database schema and
    unexpired root authorization binding both exact catalog digests.
@@ -371,7 +372,7 @@ Errors use one fixed diagnostic. Adapters have no administrative route.
 | Operation | Behavior |
 | --- | --- |
 | `preflight` | Check the reservation, current selection, destination ancestors and proposed signed package without writing. |
-| `install` | Stage and reverify the approved generation. Provision the account only when its name, UID and GID are free. Explicitly initialize absent state, select the configuration and register stopped. Repeating an identical install reuses intact state. |
+| `install` | Stage and reverify the approved generation. Reserve a free name, UID and GID or resume verified provisioning. Explicitly initialize absent state, select the configuration and register stopped. Repeating an identical install reuses intact state. |
 | `verify`, `status` | Check the installed configuration, identity, inventory and provider state. Status also reports absence and interrupted operations. |
 | `start`, `stop`, `restart` | Ask the system supervisor to change state and check the observed result. Starting requires verified code and ready state. |
 | `upgrade` | Stage the authorized generation, record the prior selection and running state, stop if necessary, migrate offline when required, atomically select the new configuration and restore prior running state. Retire the prior verified generation after success. |
@@ -393,6 +394,55 @@ is malformed or a generation is incomplete. Never force a switch, remove
 arbitrary files or initialize over a damaged database. The platform must
 inhibit automatic restart during maintenance. Power-loss recovery and
 recovery from a stale lock need separate qualification.
+
+### Interrupted operations and containment
+
+If a rename succeeded but directory sync failed, preserve both locations
+and retry the same request. The controller rechecks protected state and
+syncs the affected directories. For `stage-release`, exactly one of the
+incoming and published directories must exist. A retry verifies the
+entire release again. A fresh staging attempt uses a new private name.
+Preserve abandoned staging directories for independent inspection.
+Retirement first renames a verified generation to `.retiring-<generation>`.
+Retry removes only surviving pinned files and known empty directories.
+
+Account creation writes `account.intent` for the verified free reservation
+and `account.group` after confirming the dedicated group. A retry can
+finish user creation with both matching records or complete the receipt
+for a matching fully verified identity. A partial directory entry, missing
+group proof or conflicting owner requires independent investigation.
+Do not delete an unfamiliar account, lock or receipt to force a retry.
+
+After uninstall the trust sequence still applies. With no selection or
+transaction markers, use `install` for a compatible newer release or
+`upgrade` for retained data requiring offline migration. Verify the
+original account and installation binding. An expired TLS certificate
+permits offline inspection for stop and uninstall only. The key, host,
+protected paths and database identity still have to match.
+
+For `recovery-required`, request `stop` and confirm a disabled, inactive
+job before proceeding. A matching pending upgrade can reconcile its own
+interrupted start or stop. The controller reports `install-incomplete`
+or `upgrade-incomplete` for that generation without executing its operator.
+Unknown states and unregistered running jobs remain blocked.
+
+Use the independent [trust controller](../scripts/service-release-trust.mjs)
+and [recovery record](../scripts/service-release-policy.mjs) with an
+independently verified installation UUID, SHA-384 of the protected checkpoint
+bytes and a bounded validity window in Unix milliseconds. Sign the encoded
+record with both offline root algorithms and the matching purpose.
+
+- For an expired pending catalog, supply the signed `resume` document
+  with a null definition and repeat the exact pending operation. The
+  delegation must be current and every required release signer authorized.
+  Refresh delegation first if necessary, then sign the resulting checkpoint.
+- To contain a service even after delegation expiry or revocation, supply
+  a signed `contain` document as `containment` and request `emergency-stop`.
+  Bind the independently approved SHA-256 of the installed supervisor
+  definition. The verifier checks the protected registration receipt and
+  definition, uses fixed supervisor commands and confirms a stopped job.
+  This operation runs no release operator and grants no restart, migration,
+  rollback or uninstall authority. Revocation alone does not stop a job.
 
 ### Installed operator boundary
 

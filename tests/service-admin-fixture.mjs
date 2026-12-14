@@ -38,9 +38,10 @@ export function fixture(t, port = 34219, target = "macos", arch = "arm64") {
   const platform = {
     account: null,
     supervisor: "absent",
-    inspect() {
+    inspect(_, __, command) {
       const state = service ? "ready" : existsSync(paths.state)
-        ? offlineState(paths, policy, reservation.installationId) : "absent";
+        ? offlineState(paths, policy, reservation.installationId,
+          ["stop", "uninstall"].includes(command) ? "inspect-removal" : "inspect") : "absent";
       return { account: this.account, state, supervisor: this.supervisor };
     },
     provision() {

@@ -10,7 +10,8 @@ import { digest256, digest384, encode, requireRelease as check } from "./service
 
 const source = fileURLToPath(new URL("../", import.meta.url)).slice(0, -1);
 const modules = [
-  ...["hybrid-signatures", "installation-manifest", "platform-layout", "protected-paths", "runtime-verification"]
+  "scripts/service-supervisor.mjs",
+  ...["service-config", "hybrid-signatures", "installation-manifest", "platform-layout", "protected-paths", "runtime-verification"]
     .map(name => "service/" + name + ".mjs"),
   ...["files", "policy", "trust", "verifier"].map(name => "scripts/service-release-" + name + ".mjs"),
 ];

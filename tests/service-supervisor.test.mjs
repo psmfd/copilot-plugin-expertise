@@ -67,6 +67,16 @@ test("compile a signed-fixture launcher and refuse a desktop identity and ACL su
   writeFileSync(source, header);
   const exe = join(directory, "launcher");
   buildServiceNative(directory);
+  if (process.env.EXPERTISE_ANALYZE_MACOS === "1") {
+    assert.equal(process.platform, "darwin");
+    for (const program of ["launcher", "install-bootstrap", "identity", "platform", "release-trust", "stage-generation"]) {
+      const analysis = spawnSync("/usr/bin/clang", ["--analyze", "-Xanalyzer", "-analyzer-output=text",
+        "-std=gnu11", '-DOPERATOR_GENERATION="one"', "-I", directory, "integrations/native/" + program + ".c"],
+      { encoding: "utf8" });
+      assert.equal(analysis.status, 0, analysis.stderr);
+      assert.doesNotMatch(analysis.stderr, /warning:|error:/);
+    }
+  }
   const stage = join(directory, "stage-generation");
   assert.equal(spawnSync(stage, ["--alternate-root"], { encoding: "utf8" }).status, 1);
   const result = spawnSync(exe, [], { encoding: "utf8", env: { NODE_OPTIONS: "--require=/private/canary" } });

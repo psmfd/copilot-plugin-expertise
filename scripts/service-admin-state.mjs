@@ -11,14 +11,14 @@ import { inspectDatabaseFile, verifyProtectedDirectory } from "../service/protec
 // descriptor in a process holding SQLite locks on the same database.
 export function offlineState(layout, policy, installationId, operation = "inspect") {
   verifyProtectedDirectory(layout.temporary, policy);
-  const { identity, tls } = readServiceIdentity(layout, policy, installationId);
+  const { identity, tls } = readServiceIdentity(layout, policy, installationId, operation === "inspect-removal");
   tls.key.fill(0);
   const path = layout.database;
   const parent = dirname(path);
   verifyProtectedDirectory(parent, policy);
   if (operation === "initialize") initializeDatabase(path, policy, identity);
   else if (operation === "migrate") migrateDatabase(path, policy, identity);
-  else if (operation !== "inspect") throw new Error("Unsupported state operation.");
+  else if (operation !== "inspect" && operation !== "inspect-removal") throw new Error("Unsupported state operation.");
   const files = readdirSync(parent);
   if (files.length !== 1 || files[0] !== basename(path)) throw new Error("Unexpected private state.");
   inspectDatabaseFile(path, policy);

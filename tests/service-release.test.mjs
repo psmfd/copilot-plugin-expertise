@@ -6,9 +6,9 @@ import { test } from "node:test";
 import { algorithms, keyId, verifyPair } from "../service/hybrid-signatures.mjs";
 import { buildRelease } from "../scripts/build-service-release.mjs";
 import { authorizeSelection, authorityRecord, catalogRecord, digest256, digest384, encode,
-  rollbackRecord, verifyAuthority, verifyCatalog } from "../scripts/service-release-policy.mjs";
+  recoveryRecord, verifyRecovery, rollbackRecord, verifyAuthority, verifyCatalog } from "../scripts/service-release-policy.mjs";
 import { verifyRelease } from "../scripts/service-release-verifier.mjs";
-import { dispatchVerified, initialTrust, updateDelegation } from "../scripts/service-release-trust.mjs";
+import { containInstallation, dispatchVerified, initialTrust, stageLocation, updateDelegation } from "../scripts/service-release-trust.mjs";
 import { platformLayout } from "../service/platform-layout.mjs";
 import { fixture } from "./service-admin-fixture.mjs";
 import { disposableSigner } from "./service-signing-fixture.mjs";
@@ -31,8 +31,8 @@ const metadata = catalogRecord({ ...layout, ...window, version: "1.0.0", generat
   manifestSha256: "a".repeat(64), operatorSha384: "b".repeat(96), files: [], schema: 2 });
 
 test("every purpose rejects either missing or malformed signature and cross-purpose reuse", () => {
-  for (const purpose of ["authority", "rollback", "operator", "manifest", "catalog"]) {
-    const keys = ["authority", "rollback"].includes(purpose) ? root : signer;
+  for (const purpose of ["authority", "rollback", "resume", "contain", "operator", "manifest", "catalog"]) {
+    const keys = ["authority", "rollback", "resume", "contain"].includes(purpose) ? root : signer;
     const { bytes, signatures } = signed(purpose, metadata, keys);
     const check = pair => verifyPair(purpose, bytes, pair, keys.publicKey);
     check(signatures);
@@ -46,7 +46,7 @@ test("every purpose rejects either missing or malformed signature and cross-purp
       assert.throws(() => check({ ...signatures, [name]: corrupt.subarray(1) }));
     }
     assert.throws(() => check({ ...signatures, optional: true }));
-    const other = { authority: "rollback", rollback: "authority", operator: "manifest", manifest: "catalog", catalog: "operator" };
+    const other = { resume: "contain", contain: "resume", authority: "rollback", rollback: "authority", operator: "manifest", manifest: "catalog", catalog: "operator" };
     assert.throws(() => verifyPair(other[purpose], bytes, signatures, keys.publicKey));
     assert.throws(() => verifyPair(purpose, Buffer.from("substitute"), signatures, keys.publicKey));
   }
@@ -92,26 +92,27 @@ test("rollback requires a higher sequence, exact root permission and compatible 
   assert.throws(() => authorizeSelection(active, next, approval, roots, now));
 });
 
-function bundle(t) {
+function bundle(t, launcher = "launcher") {
   const target = process.platform === "darwin" ? "macos" : "debian13";
   const { first, second, signing, anchor, layout } = fixture(t, 34219, target, process.arch);
   const base = dirname(anchor);
   const policy = { anchor: base, installerUid: process.getuid(), inspectAcl: () => true };
-  const declaration = delegate([signing.publicKey]);
+  const declaration = delegate([signing.publicKey], { expires: 30000 });
   const runtime = join(anchor, "runtime");
   mkdirSync(join(runtime, "releases"), { recursive: true });
   writeFileSync(join(base, "LICENSE"), "fixture");
   const pins = { definition: digest256(first.filesForBootstrap.definition) };
   for (const name of ["launcher", "identity", "platform", "install-bootstrap", "stage-generation"]) {
-    writeFileSync(join(base, name), name);
-    pins[name] = digest256(name);
+    const content = name === "launcher" ? launcher : name;
+    writeFileSync(join(base, name), content);
+    pins[name] = digest256(content);
   }
-  function build(context, sequence) {
+  function build(context, sequence, extra = {}) {
     const directory = join(runtime, "releases", context.release.generation);
     const release = buildRelease({ runtime: { root: context.source, expected: { ...context.release,
       publicKey: signing.publicKey }, layout, policy }, native: base, pins, output: directory,
       metadata: { ...window, sequence, version: sequence + ".0.0" },
-      signOperator: signing.signer("operator"), signCatalog: signing.signer("catalog") });
+      signOperator: signing.signer("operator"), signCatalog: signing.signer("catalog"), ...extra });
     return { layout: { ...layout, runtime }, directory, generation: release.generation,
       roots, policy, delegation: declaration, previous: null, now, approvedCatalog: digest384(encode(release)) };
   }
@@ -154,6 +155,7 @@ test("interruption preserves high-water mark and resumes only the same verified 
   let bytes = encode(initialTrust(roots, one.delegation, now));
   let fail = false;
   const io = {
+    hasSelection: () => true,
     read: () => bytes,
     commit(expected, next) { assert.deepEqual(bytes, expected); bytes = next; },
     run(path, { args, retained }) {
@@ -171,6 +173,9 @@ test("interruption preserves high-water mark and resumes only the same verified 
   fail = true;
   assert.throws(() => dispatchVerified(["upgrade"], two, io), /interruption/);
   assert.equal(JSON.parse(bytes).pending, "upgrade");
+  const saved = bytes;
+  assert.equal(dispatchVerified(["status"], two, io).status, "upgrade-incomplete");
+  assert.deepEqual(bytes, saved);
   assert.throws(() => dispatchVerified(["install"], one, io));
   fail = false;
   dispatchVerified(["upgrade"], two, io);
@@ -242,4 +247,102 @@ test("a pinned catalog cannot silently repair contradictory checkpoint metadata"
     { signer: "1".repeat(96) }, { manifestSha256: "0".repeat(64) }]) {
     assert.throws(() => authorizeSelection(selection, { ...selection, ...change }, null, roots, now));
   }
+});
+
+test("invalid release metadata never reaches either signing provider", t => {
+  const { build, first } = bundle(t);
+  let calls = 0;
+  const sign = () => { calls++; throw new Error("unexpected signature request"); };
+  for (const bad of [{ sequence: 0 }, { version: "1.02.0" }, { expires: window.validFrom }, { minVerifier: 2 }]) {
+    assert.throws(() => build(first, 1, { metadata: { ...window, version: "1.0.0", ...bad },
+      signOperator: sign, signCatalog: sign }));
+    assert.equal(calls, 0);
+  }
+});
+
+test("a pinned 300 KiB launcher verifies without the metadata reader limit", t => {
+  const launcher = Buffer.alloc(300 * 1024, 1);
+  const { build, first } = bundle(t, launcher);
+  assert.equal(verifyRelease(build(first, 1)).verified.pins.launcher, digest256(launcher));
+});
+
+test("stage retries accept exactly one of the incoming and published directories", t => {
+  const { anchor } = fixture(t);
+  const layout = { runtime: anchor };
+  assert.throws(() => stageLocation(layout, "one"));
+  mkdirSync(join(anchor, "incoming/one"), { recursive: true });
+  assert.equal(stageLocation(layout, "one").operation, "stage");
+  mkdirSync(join(anchor, "releases/one"), { recursive: true });
+  assert.throws(() => stageLocation(layout, "one"));
+  mkdirSync(join(anchor, "releases/two"));
+  assert.equal(stageLocation(layout, "two").operation, "restage");
+});
+
+test("expired pending install needs exact root consent and reinstall keeps high-water protection", t => {
+  const { build, first, second } = bundle(t);
+  const one = build(first, 1);
+  const two = build(second, 2);
+  let bytes = encode(initialTrust(roots, one.delegation, now));
+  let interrupt = true;
+  const io = {
+    hasSelection: () => false,
+    read: () => bytes,
+    commit(expected, next) { assert.deepEqual(bytes, expected); bytes = next; },
+    run(path, { args, retained }) {
+      assert.equal(retained, null);
+      if (interrupt && !args[1]) throw new Error("interrupt");
+      return { command: args[0], status: args[1] ? "ready" : "stopped", dryRun: !!args[1] };
+    },
+  };
+  assert.throws(() => dispatchVerified(["install"], one, io), /interrupt/);
+  interrupt = false;
+  const installationId = "00000000-0000-4000-8000-000000000001";
+  const expired = { ...one, now: 16000, reservation: { installationId } };
+  const grant = recoveryRecord(bytes, installationId, 15001, 18000);
+  const resume = signed("resume", grant);
+  const contain = signed("contain", { ...grant, definition: "a".repeat(64) });
+  assert.equal(verifyRecovery("contain", contain, roots, bytes, installationId, 16000).definition, "a".repeat(64));
+  assert.throws(() => verifyRecovery("contain", contain, roots, bytes, installationId, 18000));
+  assert.throws(() => verifyRecovery("contain", contain, roots, encode({}), installationId, 16000));
+  assert.throws(() => dispatchVerified(["install"], expired, io));
+  assert.throws(() => dispatchVerified(["install"], { ...expired, resume: contain }, io));
+  assert.throws(() => dispatchVerified(["install"], { ...expired, resume, now: 18000 }, io));
+  dispatchVerified(["install"], { ...expired, resume }, io);
+  assert.throws(() => dispatchVerified(["install"], { ...expired, resume }, io));
+  dispatchVerified(["install"], two, io);
+  assert.equal(JSON.parse(bytes).active.sequence, 2);
+  assert.throws(() => dispatchVerified(["install"], one, io));
+});
+
+test("independent containment checks registration and definition without dispatching an operator", t => {
+  const { build, first } = bundle(t);
+  const one = build(first, 1);
+  const state = initialTrust(roots, one.delegation, now);
+  state.active = verifyRelease(one).verified.selection;
+  const bytes = encode(state);
+  const installationId = "00000000-0000-4000-8000-000000000001";
+  const base = one.policy.anchor;
+  const supervisor = join(base, "unit");
+  const layout = { ...platformLayout("debian13", "x64"), supervisor, configuration: join(base, "config") };
+  const containment = signed("contain", recoveryRecord(bytes, installationId, 31000, 33000, digest256("definition")));
+  const inputs = { ...one, layout, reservation: { installationId }, containment, now: 32000 };
+  let stopped = false;
+  const query = () => ({ status: 0, stdout: "LoadState=loaded\nFragmentPath=" + supervisor + "\n" +
+    (stopped ? "ActiveState=inactive\nMainPID=0\nUnitFileState=disabled" :
+      "ActiveState=active\nSubState=running\nMainPID=14\nUnitFileState=enabled") });
+  const control = (_, __, operation, verify) => {
+    assert.equal(operation, "stop");
+    assert.ok(verify());
+    stopped = true;
+  };
+  const contain = () => containInstallation(inputs, bytes, query, control);
+  assert.throws(contain);
+  writeFileSync(join(base, "registered.json"), encode({ installationId, unit: supervisor }), { mode: 0o600 });
+  writeFileSync(supervisor, "wrong", { mode: 0o444 });
+  assert.throws(contain);
+  assert.equal(stopped, false);
+  unlinkSync(supervisor);
+  writeFileSync(supervisor, "definition", { mode: 0o444 });
+  assert.equal(contain().status, "stopped");
+  assert.ok(stopped);
 });

@@ -25,6 +25,24 @@
 #endif
 #define SELECTION "service-config.json"
 
+// A failed sync after rename leaves the destination visible. Callers must
+// recheck the expected record and sync its parent before continuing.
+static inline void sync_publication(int parent) {
+    if (fsync(parent) == 0) return;
+    fputs("Publication visible, directory sync unconfirmed.\n", stderr);
+    exit(2);
+}
+
+static inline void acquire_lock(int parent, const char *name) {
+    require_ok(mkdirat(parent, name, 0700) == 0);
+    if (fsync(parent) == 0) return;
+    if (unlinkat(parent, name, AT_REMOVEDIR) != 0 || fsync(parent) != 0) {
+        fputs("Lock cleanup unconfirmed.\n", stderr);
+        exit(3);
+    }
+    require_ok(false);
+}
+
 static inline void publish_at(int parent, const char *temp, const char *name, bool replace) {
     if (replace) require_ok(renameat(parent, temp, parent, name) == 0);
 #ifdef __APPLE__
@@ -32,6 +50,6 @@ static inline void publish_at(int parent, const char *temp, const char *name, bo
 #else
     else require_ok(renameat2(parent, temp, parent, name, RENAME_NOREPLACE) == 0);
 #endif
-    require_ok(fsync(parent) == 0);
+    sync_publication(parent);
 }
 #endif

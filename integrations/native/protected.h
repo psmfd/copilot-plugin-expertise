@@ -72,6 +72,7 @@ static int protected_open(const char *path, bool directory) {
     char *copy = strdup(path + 1);
     require_ok(copy != NULL);
     int parent = open("/", O_DIRECTORY | O_RDONLY | O_CLOEXEC);
+    require_ok(parent >= 0);
     protected_object(parent, true, true);
     char *cursor = copy;
     while (cursor) {
@@ -80,6 +81,7 @@ static int protected_open(const char *path, bool directory) {
         bool dir = cursor != NULL || directory;
         int next = openat(parent, name, O_RDONLY | O_CLOEXEC | O_NONBLOCK |
                           O_NOFOLLOW | (dir ? O_DIRECTORY : 0));
+        require_ok(next >= 0);
         protected_object(next, dir, cursor != NULL);
         close(parent);
         parent = next;

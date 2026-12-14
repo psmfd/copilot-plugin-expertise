@@ -13,12 +13,14 @@ export function supervisorPlan(target, arch, operation) {
   const actions = mac ? {
     register: [["disable", domain]],
     start: [["enable", domain], ["bootstrap", "system", layout.supervisor]],
+    "disable-only": [["disable", domain]],
     stop: [["disable", domain], ["bootout", domain]],
     unregister: [["disable", domain]],
   } : {
     register: [["daemon-reload"], ["disable", unit]],
     start: [["daemon-reload"], ["enable", "--now", unit]],
     stop: [["disable", "--now", unit]],
+    "reset-failed": [["disable", unit], ["reset-failed", unit], ["stop", unit]],
     unregister: [["disable", unit], ["daemon-reload"]],
   };
   if (!Object.hasOwn(actions, operation)) throw new Error("Unsupported supervisor operation.");
@@ -46,7 +48,7 @@ export function controlSupervisor(target, arch, operation, verifyDefinition, boo
   }
 }
 
-// Resolve ambiguous, pending or failed supervisor states as errors. Never
+// Recognize specific incomplete transitions only for a registered job. Never
 // interpret an unavailable system domain as evidence that a unit is absent.
 export function observeSupervisor(layout, registered, query) {
   const unclear = () => { throw new Error("Unknown service state."); };
@@ -62,6 +64,7 @@ export function observeSupervisor(layout, registered, query) {
     const overrides = query("/bin/launchctl", ["print-disabled", "system"]);
     if (overrides.status !== 0 || !overrides.stdout.includes("disabled services")) unclear();
     const entry = overrides.stdout.split("\n").find(line => line.includes('"' + label + '"'));
+    if (registered && entry && /=>\s*enabled\s*$/.test(entry)) return "enabled-unloaded";
     if (entry ? !/=>\s*disabled\s*$/.test(entry) : registered) unclear();
   } else {
     const report = query("/usr/bin/systemctl", ["--system", "--no-ask-password", "show", unit,
@@ -72,6 +75,13 @@ export function observeSupervisor(layout, registered, query) {
       if (fields.FragmentPath !== layout.supervisor) unclear();
       if (fields.ActiveState === "active" && fields.SubState === "running" && registered &&
         fields.UnitFileState === "enabled" && /^[1-9]\d*$/.test(fields.MainPID)) return "running";
+      if (registered && ["enabled", "disabled"].includes(fields.UnitFileState)) {
+        if (fields.ActiveState === "failed" && fields.MainPID === "0") return "failed";
+        if (fields.ActiveState === "active" && fields.SubState === "running" &&
+            fields.UnitFileState === "disabled" && /^[1-9]\d*$/.test(fields.MainPID)) return "disabled-running";
+        if (fields.ActiveState === "inactive" && fields.MainPID === "0" &&
+            fields.UnitFileState === "enabled") return "enabled-unloaded";
+      }
       if (fields.UnitFileState !== "disabled") unclear();
     } else if (fields.LoadState !== "not-found" || registered) unclear();
     if (fields.ActiveState !== "inactive" || fields.MainPID !== "0") unclear();

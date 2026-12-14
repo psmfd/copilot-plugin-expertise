@@ -26,13 +26,23 @@ function snapshot(root) {
 
 function fail() { throw new Error("secret synthetic-credential /private/state"); }
 
-test("admin grammar rejects ambient paths, authority flags and destructive variants without diagnostics leaks", async () => {
+test("admin grammar rejects ambient paths, authority flags and destructive variants without diagnostics leaks", async t => {
+  const { first, anchor, actions } = fixture(t);
+  await administer(["install"], first);
+  const before = snapshot(anchor);
+  const previous = [...actions];
   for (const args of [[], ["install", "--root=/tmp"], ["start", "--dry-run"], ["upgrade", "--dry-run", "extra"],
-    ["uninstall", "--purge"], ["approve"], ["status", "synthetic-credential"], ["verify"]]) {
+    ["uninstall", "--purge"], ["approve"], ["status", "synthetic-credential"]]) {
     const lines = [];
-    assert.equal(await runAdmin(args, { store: { current: fail } }, line => lines.push(line)), 1);
+    assert.equal(await runAdmin(args, first, line => lines.push(line)), 1);
     assert.deepEqual(lines, ["Service administration refused."]);
+    assert.equal(snapshot(anchor), before);
+    assert.deepEqual(actions, previous);
   }
+  assert.equal((await administer(["uninstall"], first)).status, "removed-state-retained");
+  const lines = [];
+  assert.equal(await runAdmin(["verify"], { store: { current: fail } }, line => lines.push(line)), 1);
+  assert.deepEqual(lines, ["Service administration refused."]);
 });
 
 test("preflight and dry runs do not change destination contents, metadata or accounts", async t => {
@@ -225,4 +235,46 @@ test("trusted command emits only public status and redacts provider errors", asy
   assert.equal(await runAdmin(["install"], first, write), 1);
   assert.deepEqual(lines, [JSON.stringify({ command: "install", status: "ready", dryRun: true }),
     "Service administration refused."]);
+});
+
+test("retained schema one needs an explicit offline upgrade with an owned identity", async t => {
+  const { first, second, paths, actions } = fixture(t);
+  await assert.rejects(administer(["upgrade"], first));
+  await administer(["install"], first);
+  const db = new DatabaseSync(paths.database);
+  db.exec("DROP INDEX expertise_drafts_staged; PRAGMA user_version=1");
+  db.close();
+  await administer(["uninstall"], first);
+  await assert.rejects(administer(["install"], second));
+  const before = snapshot(paths.state);
+  await administer(["upgrade", "--dry-run"], second);
+  assert.equal(snapshot(paths.state), before);
+  assert.equal((await administer(["upgrade"], second)).status, "stopped");
+  assert.equal(actions.filter(a => a === "migrate").length, 1);
+  await administer(["verify"], second);
+});
+
+test("expired TLS blocks startup but permits authenticated offline removal", async t => {
+  const { first } = fixture(t);
+  await administer(["install"], first);
+  const future = Date.now() + 100 * 365 * 86400000;
+  t.mock.method(Date, "now", () => future);
+  await assert.rejects(administer(["start"], first));
+  assert.equal((await administer(["stop"], first)).status, "stopped");
+  assert.equal((await administer(["uninstall"], first)).status, "removed-state-retained");
+});
+
+test("an exact upgrade retry can reconcile an enabled, unloaded job after failed startup", async t => {
+  const { first, second, platform } = fixture(t, 34219, "macos", "arm64");
+  await administer(["install"], first);
+  platform.supervisor = "running";
+  platform.stop = () => { platform.supervisor = "stopped"; };
+  platform.start = () => { platform.supervisor = "enabled-unloaded"; throw new Error(); };
+  await assert.rejects(administer(["upgrade"], second));
+  assert.equal(platform.supervisor, "enabled-unloaded");
+  await assert.rejects(administer(["upgrade"], first));
+  await assert.rejects(administer(["upgrade", "--dry-run"], second));
+  assert.equal(platform.supervisor, "enabled-unloaded");
+  platform.start = () => { platform.supervisor = "running"; };
+  assert.equal((await administer(["upgrade"], second)).status, "running");
 });
