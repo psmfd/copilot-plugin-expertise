@@ -1070,6 +1070,65 @@ and for cleanup. Operators must follow the [independent recovery procedure](serv
   The macOS clone used isolated DHCP and guest sockets. No host shares,
   host elevation, external guest network or production installation.
 
+### PR 13 sixth review
+
+The user approved the [macOS ordinary stop finding](https://github.com/psmfd/copilot-plugin-expertise/pull/13#pullrequestreview-6334239330).
+The [installed operator](../scripts/service-installer.mjs) now checks
+the protected receipt at inspection and before stop. Only the macOS
+stop path accepts a loaded job with a unique matching path and no PID.
+It verifies the bootstrap before control and requires the job to be
+unloaded and disabled. Readiness retains its PID and TLS requirements.
+
+- [Version 2 recovery](service-installation.md#upgrade-recovery-and-ordinary-stop)
+  uses explicit stop before retry when launchd is between attempts.
+  Stop preserves the marker and desired state. An explicit retry must
+  establish readiness before completing a running upgrade.
+- [Installer tests](../tests/service-installer.test.mjs) check receipt
+  changes, wrong paths and separation from readiness checks.
+  [Administration tests](../tests/service-admin.test.mjs) reproduced
+  the refusal before the fix and cover ordinary stop, failed shutdown,
+  repeated stop and interrupted upgrade recovery.
+- The macOS subset passed 61/61. Administration passed 21/22 with one
+  loopback bind denied by the default sandbox. Offline hybrid release
+  qualification passed with pinned Node 24.24.0. The preceding guest
+  results cover independent containment only.
+
+#### Sixth review verification
+
+The user approved isolated testing, disposable guest requalification
+and publication to PR #13 after validation.
+
+- All 270 synthetic tests passed on macOS ARM64 with Node 24.17.0.
+  The loopback sandbox passed 262/262, including the previously denied
+  listener test. The eight search tests passed in their own sandbox.
+- Each guest installed and started the first of two hybrid-signed releases
+  with pinned Node 24.24.0. A synthetic loopback listener took the service
+  port when the previous generation stopped during upgrade. The upgrade
+  failed with the replacement selected, version 2 running intent and the
+  original protected marker intact. The harness read the transaction
+  evidence directly without rewriting it.
+- Two ordinary stops disabled the job, preserving the checkpoint and
+  marker byte for byte. After a cold boot the job remained disabled and
+  inactive, with status `upgrade-incomplete`. With the port free, explicit
+  retry restored running service and passed readiness and verification.
+  The pending state cleared, the marker disappeared and stop and uninstall
+  passed.
+
+| Disposable guest | Observed state before ordinary stop | Result |
+|---|---|---|
+| macOS 15.7.7 ARM64 | launchd `spawn scheduled` with no PID | Passed |
+| Debian 13 ARM64 | systemd `auto-restart` | Passed after harness adjustment |
+| Debian 13 x64 under emulation | systemd `auto-restart` | Passed twice |
+
+On the first Debian ARM64 attempt, systemd stopped restarting before
+the harness sampled the delay. The fresh guest reported `failed` with
+no main PID. The harness reset the failure and started the unit with
+the port still occupied to reproduce the interval. Both x64 guests
+observed the delay directly. No service changes were needed. The macOS
+clone used isolated DHCP and guest sockets. The Debian overlays had no
+network adapters. No host elevation, shared folders, external guest
+network or production data were used.
+
 ### Approved scope and decisions
 
 Follow the [ADR-004 platform layout and roles](../adrs/004-production-service-boundaries.md#protected-installation-and-layout).

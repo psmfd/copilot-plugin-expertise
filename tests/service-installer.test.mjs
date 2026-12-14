@@ -8,7 +8,7 @@ import { platformLayout } from "../service/platform-layout.mjs";
 import { readServiceIdentity } from "../service/lifecycle.mjs";
 import { administer } from "../scripts/service-admin.mjs";
 import { accountProvider, directoryStatus } from "../scripts/service-directory.mjs";
-import { runInstalledAdmin, verifyRunningProcess } from "../scripts/service-installer.mjs";
+import { installedObserver, runInstalledAdmin, verifyRunningProcess } from "../scripts/service-installer.mjs";
 import { installedStore } from "../scripts/service-installed-store.mjs";
 import { descriptorAcl, initializePrivateTree } from "../scripts/service-state-worker.mjs";
 import { observeSupervisor } from "../scripts/service-supervisor.mjs";
@@ -325,4 +325,33 @@ test("the service worker must attest to the same supervised PID across the probe
   assert.throws(() => verifyRunningProcess(observe, () => { pid++; return "130"; }));
   assert.throws(() => verifyRunningProcess(() => "running", () => "131"));
   assert.throws(() => verifyRunningProcess(() => "stopped", () => "131"));
+});
+
+test("installed observation permits a verified launchd restart delay only for stop", () => {
+  const label = '"io.github.psmfd.copilot-expertise"';
+  const receipt = Buffer.from(JSON.stringify({ installationId: reservation.installationId, unit: mac.supervisor }));
+  let bytes = receipt;
+  let report = "state = spawn scheduled\npath = " + mac.supervisor;
+  const records = { read(name) { assert.equal(name, "registered.json"); return bytes; } };
+  function query(_, args) {
+    if (args[0] === "print-disabled") return { status: 0, stdout: "disabled services\n" + label + " => disabled" };
+    return report === null ? { status: 113, stderr: "Could not find service " + label } : { status: 0, stdout: report };
+  }
+  const { observe, observeForStop } = installedObserver(mac, reservation.installationId, records, query);
+  assert.equal(observeForStop(), "loaded");
+  assert.throws(observe);
+  assert.throws(() => verifyRunningProcess(observe, () => "12"));
+  for (const invalid of [null, Buffer.from("wrong")]) {
+    bytes = invalid;
+    assert.throws(observeForStop);
+  }
+  bytes = receipt;
+  report = "state = waiting\npath = /foreign";
+  assert.throws(observeForStop);
+  report = "state = running\npid = 12\npath = " + mac.supervisor;
+  assert.equal(observeForStop(), "loaded");
+  assert.equal(verifyRunningProcess(observe, () => "12"), true);
+  report = null;
+  assert.equal(observeForStop(), "stopped");
+  assert.equal(observe(), "stopped");
 });

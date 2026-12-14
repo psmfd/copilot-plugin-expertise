@@ -389,3 +389,42 @@ test("preflight drift, contradictory markers and mismatched bindings fail closed
   platform.ready = () => true;
   assert.equal((await administer(["upgrade"], context)).status, "running");
 });
+
+test("a loaded macOS job permits only verified stop before explicit version 2 retry", async t => {
+  const { first, second, platform, paths } = fixture(t, 34219, "macos", "arm64");
+  await administer(["install"], first);
+  let stops = 0;
+  platform.stop = () => { stops++; platform.supervisor = "stopped"; };
+  platform.supervisor = "loaded";
+  const unverified = { ...first, bootstrap: { verify: () => false } };
+  await assert.rejects(administer(["stop"], unverified));
+  for (const op of ["start", "verify", "status", "restart", "uninstall"]) {
+    await assert.rejects(administer([op], first));
+  }
+  assert.equal(stops, 0);
+  // A successful command with a still-loaded job does not prove shutdown.
+  const ineffective = { ...platform, stop() {} };
+  await assert.rejects(administer(["stop"], { ...first, platform: ineffective }));
+  assert.equal((await administer(["stop"], first)).status, "stopped");
+  assert.equal(stops, 1);
+
+  const upgradeIntent = { installationId: first.reservation.installationId, desiredState: "running" };
+  const context = { ...second, priorRelease: first.release, upgradeIntent };
+  platform.start = () => { platform.supervisor = "loaded"; };
+  await assert.rejects(administer(["upgrade"], context));
+  const marker = readFileSync(paths.configuration + ".upgrade");
+  assert.equal(JSON.parse(marker).resume, true);
+  await assert.rejects(administer(["upgrade"], context));
+  assert.equal(stops, 1);
+  assert.equal((await administer(["stop"], context)).status, "stopped");
+  assert.equal((await administer(["stop"], context)).status, "stopped");
+  assert.equal(stops, 2);
+  assert.deepEqual(readFileSync(paths.configuration + ".upgrade"), marker);
+  platform.start = () => { platform.supervisor = "running"; };
+  platform.ready = () => false;
+  await assert.rejects(administer(["upgrade"], context));
+  assert.deepEqual(readFileSync(paths.configuration + ".upgrade"), marker);
+  platform.ready = () => true;
+  assert.equal((await administer(["upgrade"], context)).status, "running");
+  assert.equal(existsSync(paths.configuration + ".upgrade"), false);
+});

@@ -13,7 +13,7 @@ import { accountProvider } from "./service-directory.mjs";
 import { installedStore } from "./service-installed-store.mjs";
 import { platformBootstrap } from "./service-macos-bootstrap.mjs";
 import { descriptorAcl } from "./service-state-worker.mjs";
-import { controlSupervisor, observeSupervisor } from "./service-supervisor.mjs";
+import { controlSupervisor, observeRegisteredForStop, observeSupervisor } from "./service-supervisor.mjs";
 import { runAdmin } from "./service-admin.mjs";
 
 function check(ok) {
@@ -133,16 +133,31 @@ export function verifyRunningProcess(observe, probe) {
   return true;
 }
 
+// Read the protected receipt again before control. A stop observation
+// never supplies a PID to readiness, preflight or an upgrade retry.
+export function installedObserver(layout, installationId, records, query) {
+  const receipt = Buffer.from(JSON.stringify({ installationId, unit: layout.supervisor }));
+  function registered() {
+    const bytes = records.read("registered.json");
+    check(!bytes || bytes.equals(receipt));
+    return Boolean(bytes);
+  }
+  function observe(onRunning) {
+    return observeSupervisor(layout, registered(), query, onRunning);
+  }
+  function observeForStop() {
+    if (layout.target !== "macos") return observe();
+    check(registered());
+    return observeRegisteredForStop(layout, query);
+  }
+  return { receipt, observe, observeForStop };
+}
+
 function platformProvider(layout, reservation, records, native, store, bootstrap) {
   const { target, arch } = layout;
   const { serviceUid, serviceGid, installationId } = reservation;
   const account = accountProvider(layout, reservation, records, native, run);
-  const receipt = Buffer.from(JSON.stringify({ installationId, unit: layout.supervisor }));
-  function observe(onRunning) {
-    const registered = records.read("registered.json");
-    check(!registered || registered.equals(receipt));
-    return observeSupervisor(layout, Boolean(registered), command, onRunning);
-  }
+  const { receipt, observe, observeForStop } = installedObserver(layout, installationId, records, command);
   function ready(selected) {
     check(account.lookup() && bootstrap.verify(selected));
     // Only the dedicated identity reads private state or connects to TLS.
@@ -156,7 +171,7 @@ function platformProvider(layout, reservation, records, native, store, bootstrap
   }
   function inspect(_, __, command) {
     const owner = account.lookup();
-    const supervisor = observe();
+    const supervisor = command === "stop" ? observeForStop() : observe();
     if (!["stopped", "absent"].includes(supervisor)) return { account: owner, supervisor, state: "ready" };
     const inspection = ["stop", "uninstall"].includes(command) ? "inspect-removal" : "inspect";
     const status = exists(layout.state) ? state(inspection) : "absent";
@@ -165,7 +180,7 @@ function platformProvider(layout, reservation, records, native, store, bootstrap
   function transition(operation, expected) {
     const selected = store.current();
     check(selected && account.lookup());
-    const before = observe();
+    const before = operation === "stop" ? observeForStop() : observe();
     const recovery = operation === "stop" && before === "failed" ? "reset-failed" :
       operation === "stop" && target === "macos" && before === "enabled-unloaded" ? "disable-only" : operation;
     controlSupervisor(target, arch, recovery, () => bootstrap.verify(selected), bootstrap, selected);

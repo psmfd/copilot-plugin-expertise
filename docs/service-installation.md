@@ -413,7 +413,16 @@ restart a service that was running before the interruption. Leave the
 transaction pending if it must stay stopped. Direct start, restart,
 uninstall and a different deployment remain blocked.
 
-This exception applies only to an installed upgrade. It does not apply to
+On macOS, a registered `KeepAlive` job can be loaded between restart
+attempts without a PID. If an exact version 2 retry cannot inspect the
+job in this state, request `stop` for the pending generation first.
+Confirm `stopped` and `upgrade-incomplete`. Correct the startup failure
+before explicitly retrying the same upgrade. The retry honors the saved
+intent and requires [readiness](#application-readiness) for a running
+target. If stop cannot verify the job or confirm shutdown, follow
+[independent containment](#interrupted-operations-and-containment).
+
+The pending stop exception applies only to an installed upgrade. It does not apply to
 a pending first install or an offline restoration of retained data.
 A signed resume grant authorizes only its matching retry. After revocation
 or expiry, see [independent containment](#interrupted-operations-and-containment).
@@ -549,10 +558,10 @@ interrupted start or stop. The controller reports `install-incomplete`
 or `upgrade-incomplete` for that generation without executing its operator.
 A registered Debian unit with the expected fragment, a zero main PID and
 `activating/auto-restart` can also be stopped during its restart delay.
-On macOS, the independent verifier can disable and unload a registered
-`KeepAlive` job between restart attempts. It checks the registration,
-definition and loaded job path, then confirms the job is unloaded and
-disabled. A loaded job alone cannot establish readiness. Emergency
+On macOS, ordinary stop and independent containment can disable and
+unload a registered `KeepAlive` job between restart attempts. Both check
+the registration, definition and loaded job path, then confirm the job
+is unloaded and disabled. A loaded job alone cannot establish readiness. Emergency
 containment requires a signed grant on both platforms.
 Unknown states and unregistered running jobs remain blocked.
 

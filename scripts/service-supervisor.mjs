@@ -54,9 +54,9 @@ export function observeSupervisor(layout, registered, query, onRunning = () => {
   return inspectSupervisor(layout, registered, query, onRunning, false);
 }
 
-// Only the independent verifier calls this after checking the protected
-// registration receipt and definition. KeepAlive can leave a job loaded
-// between processes. Loaded is sufficient for bootout, never for readiness.
+// Callers check the protected registration receipt before observation and
+// verify the definition before control. A loaded KeepAlive job between
+// processes can be unloaded, but cannot establish readiness.
 export function observeRegisteredForStop(layout, query) {
   return inspectSupervisor(layout, true, query, () => {}, true);
 }
