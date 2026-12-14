@@ -81,18 +81,38 @@ export function createAdapterServer(gateway, { tls = null } = {}) {
   server.keepAliveTimeout = 5_000;
   server.maxConnections = 64;
 
+  // Track raw connections too. A stalled TLS handshake never reaches the handler.
+  const sockets = new Set();
+  server.on("connection", socket => {
+    sockets.add(socket);
+    socket.once("close", () => sockets.delete(socket));
+  });
+  let closing;
   return {
-    listen() {
+    listen(port = 0) {
+      if (arguments.length > 1 || !Number.isInteger(port) || port < 0 || port > 65535 || closing) {
+        throw new Error("Invalid loopback listener.");
+      }
       return new Promise((resolve, reject) => {
         server.once("error", reject);
-        server.listen(0, "127.0.0.1", () => {
+        server.listen(port, "127.0.0.1", () => {
           server.removeListener("error", reject);
           resolve(server.address().port);
         });
       });
     },
     close() {
-      return new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+      closing ??= new Promise((resolve, reject) => {
+        const deadline = setTimeout(() => {
+          for (const socket of sockets) socket.destroy();
+        }, 1000);
+        server.close(error => {
+          clearTimeout(deadline);
+          if (error) reject(error);
+          else resolve();
+        });
+      });
+      return closing;
     },
   };
 }

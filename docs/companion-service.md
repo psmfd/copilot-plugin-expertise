@@ -107,9 +107,25 @@ M1 was ratified on 2026-12-11 and is complete. The accepted
 specifies an installer-protected runtime and
 connection descriptor, a separate non-root service identity, independently
 revocable CLI/VS Code profiles, and a protected operator control path.
-None of these installation or authorization protections is implemented by
-the current component composition. M2 synthetic integration is approved and
-in progress; M3-M7 and production activation remain unapproved.
+M2 synthetic integration merged in PR #12. M3 Phases 1–4 cover the
+[bootstrap contract, offline package, persistent lifecycle and synthetic administration](service-installation.md#administration-and-recovery).
+Phase 5 [platform supervision](service-installation.md#platform-supervision)
+passed Debian ARM64 guest lifecycle checks. A macOS ARM64 guest
+[demonstrated the privilege drop](service-implementation-plan.md#macos-identity-helper-experiment).
+The [integrated helper](service-implementation-plan.md#phase-5a-macos-bootstrap)
+passed local tests and [disposable launchd qualification](service-implementation-plan.md#integrated-macos-guest-results).
+The [installed operator](service-installation.md#installed-operator-boundary)
+now connects the platform providers. The independent
+[hybrid release verifier](service-installation.md#hybrid-release-verification)
+checks the package before operator execution. See the
+[integrated guest results](service-implementation-plan.md#phase-5d-integrated-guest-qualification) for coverage.
+The [Phase 6 review](service-implementation-plan.md#phase-6-regression-documentation-and-review)
+covers the saved trust record and regression evidence. The protected
+service starts with an empty credential list. M4 owns client discovery,
+enrollment and rotation. M5 owns review and publication. M6 covers
+operational recovery and worker confinement. M7 covers integrated
+qualification and cutover. Production installation and activation
+remain separately gated.
 
 The descriptor, not a workspace or endpoint response, establishes the
 loopback endpoint and exact certificate pin. Production native adapters

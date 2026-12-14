@@ -33,6 +33,14 @@ return approved records and `expertise_stage_draft` submits unverified Form B
 drafts for separate review. The synthetic tools passed native macOS CLI and
 VS Code checks. Production use remains disabled.
 
+M3 adds a [protected installation and administration path](docs/service-installation.md)
+for macOS ARM64 and Debian 13 ARM64 and x64. The dedicated service starts
+with no enrolled clients. The independent verifier requires both classical
+and post-quantum signatures before executing the installed operator.
+Only disposable guests have been qualified. The x64 runs used emulation.
+See [test evidence and remaining gates](docs/service-implementation-plan.md#phase-6-regression-documentation-and-review).
+Normal plugin setup leaves the service disabled. Never elevate this checkout.
+
 The synthetic qualification fixture creates `native-service.json` outside
 its workspace. For controlled provider testing, the operator selects its
 absolute path through `COPILOT_EXPERTISE_SYNTHETIC_CONFIG` when starting the

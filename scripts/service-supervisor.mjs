@@ -1,0 +1,80 @@
+import { spawnSync } from "node:child_process";
+import { platformLayout } from "../service/platform-layout.mjs";
+
+const label = "io.github.psmfd.copilot-expertise";
+const unit = "copilot-expertise.service";
+
+// The platform installer writes and verifies the definition first. A stopped
+// installation stays disabled until the explicit start operation.
+export function supervisorPlan(target, arch, operation) {
+  const layout = platformLayout(target, arch);
+  const mac = target === "macos";
+  const domain = "system/" + label;
+  const actions = mac ? {
+    register: [["disable", domain]],
+    start: [["enable", domain], ["bootstrap", "system", layout.supervisor]],
+    stop: [["disable", domain], ["bootout", domain]],
+    unregister: [["disable", domain]],
+  } : {
+    register: [["daemon-reload"], ["disable", unit]],
+    start: [["daemon-reload"], ["enable", "--now", unit]],
+    stop: [["disable", "--now", unit]],
+    unregister: [["disable", unit], ["daemon-reload"]],
+  };
+  if (!Object.hasOwn(actions, operation)) throw new Error("Unsupported supervisor operation.");
+  return actions[operation].map(args => mac ? ["/bin/launchctl", ...args]
+    : ["/usr/bin/systemctl", "--system", "--no-ask-password", ...args]);
+}
+
+// The trusted installer supplies the definition verifier and checks the
+// observed service state after the command. No shell, inherited environment,
+// PID files, adapter endpoints or captured platform diagnostics.
+export function controlSupervisor(target, arch, operation, verifyDefinition, bootstrap, selection) {
+  const layout = platformLayout(target, arch);
+  if (process.getuid() !== 0 || arch !== process.arch ||
+      process.platform !== (target === "macos" ? "darwin" : "linux")) {
+    throw new Error("System supervisor unavailable.");
+  }
+  for (const [executable, ...args] of supervisorPlan(target, arch, operation)) {
+    if (["register", "start"].includes(operation) &&
+        bootstrap?.verify(selection) !== true) throw new Error("Unverified launch bootstrap.");
+    if (verifyDefinition(layout) !== true) throw new Error("Unverified supervisor definition.");
+    const result = spawnSync(executable, args, {
+      cwd: "/", env: { LC_ALL: "C" }, stdio: "ignore", timeout: 20000, killSignal: "SIGKILL",
+    });
+    if (result.error || result.status !== 0) throw new Error("System supervisor operation failed.");
+  }
+}
+
+// Resolve ambiguous, pending or failed supervisor states as errors. Never
+// interpret an unavailable system domain as evidence that a unit is absent.
+export function observeSupervisor(layout, registered, query) {
+  const unclear = () => { throw new Error("Unknown service state."); };
+  if (layout.target === "macos") {
+    const report = query("/bin/launchctl", ["print", "system/" + label]);
+    if (report.status === 0) {
+      if (!registered || !/^\s*state = running\s*$/m.test(report.stdout) ||
+        !/^\s*pid = [1-9]\d*\s*$/m.test(report.stdout) ||
+        !report.stdout.split("\n").some(line => line.trim() === "path = " + layout.supervisor)) unclear();
+      return "running";
+    }
+    if (report.status !== 113 || !report.stderr.includes('Could not find service "' + label + '"')) unclear();
+    const overrides = query("/bin/launchctl", ["print-disabled", "system"]);
+    if (overrides.status !== 0 || !overrides.stdout.includes("disabled services")) unclear();
+    const entry = overrides.stdout.split("\n").find(line => line.includes('"' + label + '"'));
+    if (entry ? !/=>\s*disabled\s*$/.test(entry) : registered) unclear();
+  } else {
+    const report = query("/usr/bin/systemctl", ["--system", "--no-ask-password", "show", unit,
+      "--property=LoadState,ActiveState,SubState,MainPID,FragmentPath,UnitFileState"]);
+    if (report.status !== 0) unclear();
+    const fields = Object.fromEntries(report.stdout.trim().split("\n").map(line => line.split("=")));
+    if (fields.LoadState === "loaded") {
+      if (fields.FragmentPath !== layout.supervisor) unclear();
+      if (fields.ActiveState === "active" && fields.SubState === "running" && registered &&
+        fields.UnitFileState === "enabled" && /^[1-9]\d*$/.test(fields.MainPID)) return "running";
+      if (fields.UnitFileState !== "disabled") unclear();
+    } else if (fields.LoadState !== "not-found" || registered) unclear();
+    if (fields.ActiveState !== "inactive" || fields.MainPID !== "0") unclear();
+  }
+  return registered ? "stopped" : "absent";
+}
