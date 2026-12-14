@@ -64,7 +64,7 @@ static void directory(const char *root, const char *name) {
 
 static void state(uid_t uid, gid_t gid, char **args) {
     const char *op = args[1];
-    require_ok(!strcmp(op, "inspect") || !strcmp(op, "inspect-removal") || !strcmp(op, "initialize") || !strcmp(op, "migrate"));
+    require_ok(!strcmp(op, "ready") || !strcmp(op, "inspect") || !strcmp(op, "inspect-removal") || !strcmp(op, "initialize") || !strcmp(op, "migrate"));
     require_ok(lookup(uid, gid) == PRESENT);
     close(protected_open(NODE, false));
     close(protected_open(WORKER, false));

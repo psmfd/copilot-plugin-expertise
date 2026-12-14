@@ -50,14 +50,15 @@ export function controlSupervisor(target, arch, operation, verifyDefinition, boo
 
 // Recognize specific incomplete transitions only for a registered job. Never
 // interpret an unavailable system domain as evidence that a unit is absent.
-export function observeSupervisor(layout, registered, query) {
+export function observeSupervisor(layout, registered, query, onRunning = () => {}) {
   const unclear = () => { throw new Error("Unknown service state."); };
   if (layout.target === "macos") {
     const report = query("/bin/launchctl", ["print", "system/" + label]);
     if (report.status === 0) {
-      if (!registered || !/^\s*state = running\s*$/m.test(report.stdout) ||
-        !/^\s*pid = [1-9]\d*\s*$/m.test(report.stdout) ||
+      const pid = /^\s*pid = ([1-9]\d*)\s*$/m.exec(report.stdout);
+      if (!registered || !pid || !/^\s*state = running\s*$/m.test(report.stdout) ||
         !report.stdout.split("\n").some(line => line.trim() === "path = " + layout.supervisor)) unclear();
+      onRunning(Number(pid[1]));
       return "running";
     }
     if (report.status !== 113 || !report.stderr.includes('Could not find service "' + label + '"')) unclear();
@@ -74,8 +75,13 @@ export function observeSupervisor(layout, registered, query) {
     if (fields.LoadState === "loaded") {
       if (fields.FragmentPath !== layout.supervisor) unclear();
       if (fields.ActiveState === "active" && fields.SubState === "running" && registered &&
-        fields.UnitFileState === "enabled" && /^[1-9]\d*$/.test(fields.MainPID)) return "running";
+        fields.UnitFileState === "enabled" && /^[1-9]\d*$/.test(fields.MainPID)) {
+        onRunning(Number(fields.MainPID));
+        return "running";
+      }
       if (registered && ["enabled", "disabled"].includes(fields.UnitFileState)) {
+        if (fields.ActiveState === "activating" && fields.SubState === "auto-restart" &&
+            fields.MainPID === "0") return "auto-restart";
         if (fields.ActiveState === "failed" && fields.MainPID === "0") return "failed";
         if (fields.ActiveState === "active" && fields.SubState === "running" &&
             fields.UnitFileState === "disabled" && /^[1-9]\d*$/.test(fields.MainPID)) return "disabled-running";

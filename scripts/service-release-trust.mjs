@@ -16,6 +16,15 @@ export function initialTrust(roots, delegation, now) {
   return { version: 1, root: keyId("authority", roots), authority, active: null, retained: null, pending: null };
 }
 
+// Called under the same verifier lock as commit. Lock acquisition syncs
+// the runtime directory, including any visible prior checkpoint rename.
+export function initializeTrust(io, { firstProvisioning, roots, delegation }, now) {
+  check(firstProvisioning === true);
+  const initial = encode(initialTrust(roots, delegation, now));
+  if (!io.exists()) return io.commit(null, initial);
+  check(io.read().equals(initial));
+}
+
 function readTrust(bytes, roots) {
   const state = parseMetadata(bytes, 65536);
   check(exactKeys(state, ["version", "root", "authority", "active", "retained", "pending"]) &&
@@ -133,6 +142,7 @@ export function trustedOperation(args, trusted) {
   check(digestProtectedFile(writer, policy, 4194304, 0o555).sha256 === writerPin);
   const record = join(layout.runtime, "release-trust.json");
   const io = {
+    exists: () => Boolean(lstatSync(record, { throwIfNoEntry: false })),
     hasSelection() {
       return [layout.configuration, layout.configuration + ".upgrade", layout.configuration + ".removing"]
         .some(path => Boolean(lstatSync(path, { throwIfNoEntry: false })));
@@ -160,8 +170,7 @@ export function trustedOperation(args, trusted) {
       return containInstallation({ ...trusted, layout, policy, now }, io.read());
     }
     if (args.length === 1 && args[0] === "initialize-trust") {
-      check(trusted.firstProvisioning === true);
-      return io.commit(null, encode(initialTrust(roots, delegation, now)));
+      return initializeTrust(io, trusted, now);
     }
     if (args.length === 1 && args[0] === "update-authority") return updateDelegation(io, roots, delegation, now);
     if (args.length === 1 && args[0] === "stage-release") {

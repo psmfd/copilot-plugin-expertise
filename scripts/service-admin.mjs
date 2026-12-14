@@ -24,7 +24,7 @@ function binding(config, reservation) {
 function inspect(platform, layout, reservation, command) {
   const { account, state, supervisor } = platform.inspect(layout, reservation, command);
   requireValid(["absent", "ready", "upgrade-required"].includes(state) &&
-    ["absent", "stopped", "running", "failed", "disabled-running", "enabled-unloaded"].includes(supervisor));
+    ["absent", "stopped", "running", "auto-restart", "failed", "disabled-running", "enabled-unloaded"].includes(supervisor));
   // Only provisioning can complete a free or verified pending reservation.
   if (account !== null) {
     requireValid(account?.name === layout.account && account.uid === reservation.serviceUid &&
@@ -56,6 +56,12 @@ async function execute(command, dryRun, { target, arch, reservation, store, plat
     observed = check();
     requireValid(observed.supervisor === expected);
   };
+  const confirmRunning = async selected => {
+    requireValid(await platform.ready(selected) === true);
+    requireValid(JSON.stringify(store.current(layout)) === JSON.stringify(selected));
+    observed = check();
+    requireValid(observed.supervisor === "running");
+  };
   const pending = store.pending(layout);
   const removing = store.removing(layout);
   if (removing) {
@@ -79,7 +85,7 @@ async function execute(command, dryRun, { target, arch, reservation, store, plat
     requireValid(command === "install" || command === "preflight" ||
       (command === "upgrade" && observed.account && observed.state !== "absent"));
   }
-  if (["failed", "disabled-running", "enabled-unloaded"].includes(observed.supervisor)) {
+  if (["auto-restart", "failed", "disabled-running", "enabled-unloaded"].includes(observed.supervisor)) {
     if (command === "status") return result("recovery-required");
     // A failed stop or start inside an upgrade leaves the verifier pinned
     // to that upgrade. Reconcile only the exact interrupted transaction.
@@ -114,6 +120,7 @@ async function execute(command, dryRun, { target, arch, reservation, store, plat
       store.verify(layout, current);
       await transition("start", "running");
     }
+    if (observed.supervisor === "running" && command !== "status") await confirmRunning(current);
     return result(command === "verify" ? "verified" : observed.supervisor);
   }
 
@@ -168,6 +175,7 @@ async function execute(command, dryRun, { target, arch, reservation, store, plat
     store.verify(layout, next);
     await transition("start", "running");
   }
+  if (observed.supervisor === "running") await confirmRunning(next);
   if (pending || (current && !same)) store.finish(layout, next);
   return result(observed.supervisor);
 }

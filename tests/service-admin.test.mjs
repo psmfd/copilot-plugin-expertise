@@ -267,6 +267,7 @@ test("expired TLS blocks startup but permits authenticated offline removal", asy
 test("an exact upgrade retry can reconcile an enabled, unloaded job after failed startup", async t => {
   const { first, second, platform } = fixture(t, 34219, "macos", "arm64");
   await administer(["install"], first);
+  platform.ready = () => true;
   platform.supervisor = "running";
   platform.stop = () => { platform.supervisor = "stopped"; };
   platform.start = () => { platform.supervisor = "enabled-unloaded"; throw new Error(); };
@@ -277,4 +278,51 @@ test("an exact upgrade retry can reconcile an enabled, unloaded job after failed
   assert.equal(platform.supervisor, "enabled-unloaded");
   platform.start = () => { platform.supervisor = "running"; };
   assert.equal((await administer(["upgrade"], second)).status, "running");
+});
+
+test("a running PID cannot finalize upgrade or retry until readiness succeeds", async t => {
+  const { first, second, platform, paths } = fixture(t);
+  await administer(["install"], first);
+  platform.start = () => { platform.supervisor = "running"; };
+  platform.stop = () => { platform.supervisor = "stopped"; };
+  platform.ready = () => false;
+  for (const action of ["start", "start", "restart", "verify"]) await assert.rejects(administer([action], first));
+  for (let i = 0; i < 2; i++) {
+    await assert.rejects(administer(["upgrade"], second));
+    assert.equal((await administer(["status"], second)).status, "upgrade-incomplete");
+    assert.ok(existsSync(join(paths.generations, "one")));
+    assert.ok(existsSync(paths.configuration + ".upgrade"));
+  }
+  platform.ready = () => { platform.supervisor = "stopped"; return true; };
+  await assert.rejects(administer(["upgrade"], second));
+  assert.ok(existsSync(join(paths.generations, "one")));
+  platform.ready = selected => selected.generation === "two";
+  assert.equal((await administer(["upgrade"], second)).status, "running");
+  assert.ok(!existsSync(join(paths.generations, "one")));
+  assert.ok(!existsSync(paths.configuration + ".upgrade"));
+});
+
+test("a failed readiness check after migration preserves the upgrade and blocks old startup", async t => {
+  const { first, second, platform, paths, actions } = fixture(t, 34111, "debian13", "arm64");
+  await administer(["install"], first);
+  const db = new DatabaseSync(paths.database);
+  db.exec("DROP INDEX expertise_drafts_staged; PRAGMA user_version=1");
+  db.close();
+  // Model the old daemon holding its schema until the upgrade stops it.
+  const inspect = platform.inspect.bind(platform);
+  platform.inspect = (...args) => platform.supervisor === "running"
+    ? { account: platform.account, supervisor: "running", state: "ready" } : inspect(...args);
+  platform.supervisor = "running";
+  platform.stop = () => { platform.supervisor = "stopped"; };
+  platform.start = () => { platform.supervisor = "running"; };
+  platform.ready = () => false;
+  await assert.rejects(administer(["upgrade"], second));
+  assert.equal(actions.filter(action => action === "migrate").length, 1);
+  assert.equal((await administer(["status"], second)).status, "upgrade-incomplete");
+  assert.equal(JSON.parse(readFileSync(paths.configuration)).generation, "two");
+  assert.ok(existsSync(join(paths.generations, "one")));
+  await assert.rejects(administer(["start"], first));
+  platform.ready = () => true;
+  assert.equal((await administer(["upgrade"], second)).status, "running");
+  assert.equal(actions.filter(action => action === "migrate").length, 1);
 });

@@ -8,7 +8,7 @@ import { platformLayout } from "../service/platform-layout.mjs";
 import { readServiceIdentity } from "../service/lifecycle.mjs";
 import { administer } from "../scripts/service-admin.mjs";
 import { accountProvider, directoryStatus } from "../scripts/service-directory.mjs";
-import { runInstalledAdmin } from "../scripts/service-installer.mjs";
+import { runInstalledAdmin, verifyRunningProcess } from "../scripts/service-installer.mjs";
 import { installedStore } from "../scripts/service-installed-store.mjs";
 import { descriptorAcl, initializePrivateTree } from "../scripts/service-state-worker.mjs";
 import { observeSupervisor } from "../scripts/service-supervisor.mjs";
@@ -258,6 +258,8 @@ test("only the exact provisioning intent permits completing a missing receipt", 
 
 test("only a known registered service can enter supervisor recovery", () => {
   for (const [active, sub, pid, enabled, expected] of [
+    ["activating", "auto-restart", 0, "enabled", "auto-restart"],
+    ["activating", "auto-restart", 0, "disabled", "auto-restart"],
     ["failed", "failed", 0, "enabled", "failed"],
     ["active", "running", 17, "disabled", "disabled-running"],
     ["inactive", "dead", 0, "enabled", "enabled-unloaded"],
@@ -266,6 +268,13 @@ test("only a known registered service can enter supervisor recovery", () => {
       "\nActiveState=" + active + "\nSubState=" + sub + "\nMainPID=" + pid + "\nUnitFileState=" + enabled });
     assert.equal(observeSupervisor(linux, true, report), expected);
     assert.throws(() => observeSupervisor(linux, false, report));
+    assert.throws(() => observeSupervisor({ ...linux, supervisor: "/foreign" }, true, report));
+    if (sub === "auto-restart") {
+      for (const altered of [report().stdout.replace("MainPID=0", "MainPID=1"),
+        report().stdout.replace("auto-restart", "start-pre")]) {
+        assert.throws(() => observeSupervisor(linux, true, () => ({ status: 0, stdout: altered })));
+      }
+    }
   }
   const label = "io.github.psmfd.copilot-expertise";
   const query = (_, args) => args[0] === "print" ? { status: 113, stderr: 'Could not find service "' + label + '"' } :
@@ -307,3 +316,13 @@ for (const target of ["macos", "debian13"]) {
     }
   });
 }
+
+test("the service worker must attest to the same supervised PID across the probe", () => {
+  let pid = 130;
+  const observe = report => { report(pid); return "running"; };
+  assert.equal(verifyRunningProcess(observe, () => "130"), true);
+  assert.throws(() => verifyRunningProcess(observe, () => "129"));
+  assert.throws(() => verifyRunningProcess(observe, () => { pid++; return "130"; }));
+  assert.throws(() => verifyRunningProcess(() => "running", () => "131"));
+  assert.throws(() => verifyRunningProcess(() => "stopped", () => "131"));
+});

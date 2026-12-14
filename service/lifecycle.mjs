@@ -1,4 +1,6 @@
-import { createHash, createPrivateKey, X509Certificate } from "node:crypto";
+import { renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { createHash, randomBytes, createPrivateKey, X509Certificate } from "node:crypto";
 import { createSecureContext } from "node:tls";
 import { createCompanionService } from "./companion.mjs";
 import { openDatabase } from "./database.mjs";
@@ -32,6 +34,7 @@ export function readServiceIdentity(layout, policy, installationId, offlineRemov
 // host selection. Synthetic M2 enrollment remains in its own harness.
 export async function startLifecycle(layout, config, policy) {
   let db;
+  let listening;
   let key;
   try {
     if (Object.hasOwn(config, "host") || !Number.isInteger(config.port) ||
@@ -40,8 +43,17 @@ export async function startLifecycle(layout, config, policy) {
     const { tls, identity } = readServiceIdentity(layout, policy, config.installationId);
     key = tls.key;
     db = openDatabase(layout.database, policy, identity);
-    const server = createCompanionService({ db, credentialRecords: [], tls });
+    // An ephemeral ALPN value binds the private record to this listener,
+    // including after a crash, a PID reuse or a restart on the same port.
+    const instance = randomBytes(32).toString("hex");
+    const server = createCompanionService({ db, credentialRecords: [], tls: { ...tls, instance } });
     await server.listen(config.port);
+    listening = server;
+    const { installationId, generation, manifestSha256, port } = config;
+    const record = { installationId, generation, manifestSha256, port, pid: process.pid, instance };
+    const temporary = join(layout.temporary, ".ready-" + randomBytes(16).toString("hex"));
+    writeFileSync(temporary, JSON.stringify(record), { flag: "wx", mode: 0o600 });
+    renameSync(temporary, join(layout.temporary, "ready.json"));
     let stopping;
     return Object.freeze({
       port: config.port,
@@ -51,7 +63,7 @@ export async function startLifecycle(layout, config, policy) {
       },
     });
   } catch {
-    db?.close();
+    try { await listening?.close(); } finally { db?.close(); }
     reject();
   } finally {
     key?.fill(0);

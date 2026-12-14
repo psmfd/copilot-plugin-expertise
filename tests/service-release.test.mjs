@@ -8,7 +8,7 @@ import { buildRelease } from "../scripts/build-service-release.mjs";
 import { authorizeSelection, authorityRecord, catalogRecord, digest256, digest384, encode,
   recoveryRecord, verifyRecovery, rollbackRecord, verifyAuthority, verifyCatalog } from "../scripts/service-release-policy.mjs";
 import { verifyRelease } from "../scripts/service-release-verifier.mjs";
-import { containInstallation, dispatchVerified, initialTrust, stageLocation, updateDelegation } from "../scripts/service-release-trust.mjs";
+import { containInstallation, dispatchVerified, initializeTrust, initialTrust, stageLocation, updateDelegation } from "../scripts/service-release-trust.mjs";
 import { platformLayout } from "../service/platform-layout.mjs";
 import { fixture } from "./service-admin-fixture.mjs";
 import { disposableSigner } from "./service-signing-fixture.mjs";
@@ -327,8 +327,10 @@ test("independent containment checks registration and definition without dispatc
   const containment = signed("contain", recoveryRecord(bytes, installationId, 31000, 33000, digest256("definition")));
   const inputs = { ...one, layout, reservation: { installationId }, containment, now: 32000 };
   let stopped = false;
+  let restarting = false;
   const query = () => ({ status: 0, stdout: "LoadState=loaded\nFragmentPath=" + supervisor + "\n" +
     (stopped ? "ActiveState=inactive\nMainPID=0\nUnitFileState=disabled" :
+      restarting ? "ActiveState=activating\nSubState=auto-restart\nMainPID=0\nUnitFileState=enabled" :
       "ActiveState=active\nSubState=running\nMainPID=14\nUnitFileState=enabled") });
   const control = (_, __, operation, verify) => {
     assert.equal(operation, "stop");
@@ -345,4 +347,45 @@ test("independent containment checks registration and definition without dispatc
   writeFileSync(supervisor, "definition", { mode: 0o444 });
   assert.equal(contain().status, "stopped");
   assert.ok(stopped);
+  stopped = false;
+  restarting = true;
+  let requests = 0;
+  const race = (...args) => {
+    requests++;
+    restarting = false;
+    control(...args);
+  };
+  assert.equal(containInstallation(inputs, bytes, query, race).status, "stopped");
+  assert.equal(containInstallation(inputs, bytes, query, race).status, "stopped");
+  assert.equal(requests, 1);
+});
+
+test("initialization retries a visible first publication without resetting trust", () => {
+  const input = { roots, delegation, firstProvisioning: true };
+  let saved = null;
+  let writes = 0;
+  const io = {
+    exists: () => saved !== null, read: () => saved,
+    commit(previous, bytes) {
+      assert.equal(previous, null);
+      writes++;
+      saved = bytes;
+      throw new Error("directory sync failed");
+    },
+  };
+  assert.throws(() => initializeTrust(io, input, now), /sync failed/);
+  const initial = saved;
+  initializeTrust(io, input, now);
+  initializeTrust(io, input, now);
+  assert.throws(() => initializeTrust(io, { ...input, firstProvisioning: false }, now));
+  assert.throws(() => initializeTrust(io, { ...input, roots: disposableSigner("root").publicKey }, now));
+  assert.throws(() => initializeTrust(io, { ...input, delegation: delegate([signer.publicKey], { sequence: 2 }) }, now));
+  assert.throws(() => initializeTrust({ ...io, read() { throw new Error("bad ACL"); } }, input, now));
+  for (const data of [Buffer.from("{"), encode({ ...JSON.parse(initial), pending: "install" }),
+    encode({ ...JSON.parse(initial), active: { generation: "newer" } }), Buffer.concat([initial, Buffer.from(" ")])]) {
+    saved = data;
+    assert.throws(() => initializeTrust(io, input, now));
+    assert.equal(saved, data);
+  }
+  assert.equal(writes, 1);
 });

@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { platformBootstrap } from "../scripts/service-macos-bootstrap.mjs";
 import { localAdminFiles } from "../scripts/service-admin-files.mjs";
+import { probeReadiness } from "../scripts/service-state-worker.mjs";
 import { offlineState } from "../scripts/service-admin-state.mjs";
 import { startLifecycle } from "../service/lifecycle.mjs";
 import { platformLayout } from "../service/platform-layout.mjs";
@@ -64,9 +65,12 @@ export function fixture(t, port = 34219, target = "macos", arch = "arm64") {
     },
     register() { actions.push("register"); this.supervisor = "stopped"; },
     unregister() { actions.push("unregister"); this.supervisor = "absent"; },
+    async ready(selected) {
+      return await probeReadiness(paths, policy, selected, 2000) === process.pid;
+    },
     async start() {
       actions.push("start");
-      service = await startLifecycle(paths, reservation, policy);
+      service = await startLifecycle(paths, JSON.parse(readFileSync(paths.configuration)), policy);
       this.supervisor = "running";
     },
     async stop() {

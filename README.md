@@ -37,6 +37,8 @@ M3 adds a [protected installation and administration path](docs/service-installa
 for macOS ARM64 and Debian 13 ARM64 and x64. The dedicated service starts
 with no enrolled clients. The independent verifier requires both classical
 and post-quantum signatures before executing the installed operator.
+For a running upgrade the operator checks [application readiness](docs/service-installation.md#application-readiness)
+before retiring the previous generation.
 Only disposable guests have been qualified. The x64 runs used emulation.
 See [test evidence and remaining gates](docs/service-implementation-plan.md#phase-6-regression-documentation-and-review).
 Normal plugin setup leaves the service disabled. Never elevate this checkout.

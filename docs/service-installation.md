@@ -111,7 +111,10 @@ See [FIPS 204](https://csrc.nist.gov/pubs/fips/204/final),
    private key custody. Sign the authorized release key pairs, revoked
    pair IDs, increasing sequence and validity window in Unix milliseconds.
    The [trust controller](../scripts/service-release-trust.mjs) accepts
-   explicit first provisioning via `initialize-trust`. Use `update-authority`
+   explicit first provisioning via `initialize-trust`. A retry takes the
+   verifier lock, which syncs the checkpoint directory. It accepts only
+   byte-identical protected initial state under a valid delegation. It
+   never overwrites an existing record. Use `update-authority`
    for subsequent changes. A signed empty authorization list freezes new
    approvals. Revocation persists and does not stop a running service.
 3. Assemble the [release directory](../scripts/build-service-release.mjs)
@@ -374,7 +377,7 @@ Errors use one fixed diagnostic. Adapters have no administrative route.
 | `preflight` | Check the reservation, current selection, destination ancestors and proposed signed package without writing. |
 | `install` | Stage and reverify the approved generation. Reserve a free name, UID and GID or resume verified provisioning. Explicitly initialize absent state, select the configuration and register stopped. Repeating an identical install reuses intact state. |
 | `verify`, `status` | Check the installed configuration, identity, inventory and provider state. Status also reports absence and interrupted operations. |
-| `start`, `stop`, `restart` | Ask the system supervisor to change state and check the observed result. Starting requires verified code and ready state. |
+| `start`, `stop`, `restart` | Ask the system supervisor to change state and check the observed result. Starting and restarting require [application readiness](#application-readiness). |
 | `upgrade` | Stage the authorized generation, record the prior selection and running state, stop if necessary, migrate offline when required, atomically select the new configuration and restore prior running state. Retire the prior verified generation after success. |
 | `uninstall` | Stop and unregister, withdraw the configuration and remove the verified selected runtime. Preserve the private database, TLS identity and service account. |
 
@@ -382,8 +385,7 @@ Only `install` and `upgrade` accept `--dry-run`. Neither creates a lock,
 stages files, provisions accounts, changes supervision or migrates data.
 The [offline state inspector](../scripts/service-admin-state.mjs) opens
 the database read-only to check its identity, integrity and schema. Run
-it under the service identity when the daemon is stopped. Running health
-must come from the supervisor.
+it under the service identity when the daemon is stopped. For live service checks, use the supervised PID and the TLS probe below.
 
 If status reports `upgrade-incomplete`, retry the same trusted release.
 The recorded target binds the digest and generation. Administration blocks
@@ -394,6 +396,38 @@ is malformed or a generation is incomplete. Never force a switch, remove
 arbitrary files or initialize over a damaged database. The platform must
 inhibit automatic restart during maintenance. Power-loss recovery and
 recovery from a stale lock need separate qualification.
+
+### Application readiness
+
+Use `status` to inspect supervisor state and pending transactions. Use
+`verify` to check a running service. A running PID can precede successful
+database open and TLS bind. A successful readiness check is a point-in-time
+observation and cannot guarantee future uptime.
+
+After database initialization and loopback bind, the
+[lifecycle](../service/lifecycle.mjs) atomically publishes a mode 0600
+`temporary/ready.json` under the service identity. The record contains the
+installation UUID, generation, manifest digest, port, PID and a fresh
+random startup identifier. It is ephemeral. An old record may remain after
+shutdown and cannot establish readiness on its own.
+
+The [operator](../scripts/service-installer.mjs) verifies the bootstrap and
+observes the registered supervisor PID. The [worker](../scripts/service-state-worker.mjs)
+runs under the service identity, checks the record against the protected
+selection, then connects to the configured port on 127.0.0.1. It verifies
+the localhost certificate and exact leaf pin and requires the listener to
+negotiate the startup identifier via TLS Application-Layer Protocol
+Negotiation (ALPN). This identifier grants no access. The probe sends no
+HTTP request, uses no client credential and opens no SQLite handle.
+The worker rereads the record and returns only the PID. The operator
+requires the same supervised PID before and after the check.
+
+The worker polls against a 30-second monotonic deadline with a two-second
+limit per handshake. On failure, inspect the supervisor and port, then
+retry the same authorized operation. A running upgrade retains its prior
+generation and pending records until this check succeeds, including on
+retry. Never restart the old generation after a schema change. An upgrade
+of a stopped installation stays stopped.
 
 ### Interrupted operations and containment
 
@@ -424,6 +458,10 @@ For `recovery-required`, request `stop` and confirm a disabled, inactive
 job before proceeding. A matching pending upgrade can reconcile its own
 interrupted start or stop. The controller reports `install-incomplete`
 or `upgrade-incomplete` for that generation without executing its operator.
+A registered Debian unit with the expected fragment, a zero main PID and
+`activating/auto-restart` can also be stopped during its restart delay.
+Containment still requires a signed grant and verified definition. Confirm
+that the unit is disabled and inactive before proceeding.
 Unknown states and unregistered running jobs remain blocked.
 
 Use the independent [trust controller](../scripts/service-release-trust.mjs)
@@ -482,7 +520,7 @@ supply the following protected inputs and prerequisites.
 - The [native platform bridge](../integrations/native/platform.c) inspects
   open descriptors and serializes changes under `.admin-lock`. For a new
   private tree it creates the root exclusively, transfers ownership and
-  drops groups, GID and UID before executing the [offline worker](../scripts/service-state-worker.mjs).
+  drops groups, GID and UID before executing the [state worker](../scripts/service-state-worker.mjs).
   Initialization uses the system OpenSSL executable to issue a local
   RSA-2048, non-CA certificate for localhost with a 365-day lifetime.
   Rotation remains M4 work. Preserve partial initialization for review.

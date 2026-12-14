@@ -15,7 +15,7 @@ release checks on macOS ARM64. See the
 [Phase 5D results](#phase-5d-integrated-guest-qualification) for privileged coverage.
 [Phase 6 local results](#phase-6-results-and-review-record) are ready for review.
 [PR #13](https://github.com/psmfd/copilot-plugin-expertise/pull/13) is open against dev.
-See [review remediation](#pr-13-review-remediation) for the approved follow-up.
+See [initial remediation](#pr-13-review-remediation) and [second review verification](#second-review-verification).
 M4–M7, live migration and production activation remain unapproved.
 Temporary synthetic host grants have been removed.
 
@@ -890,6 +890,57 @@ verify, stop and uninstall passed. The cause of the earlier exit was not
 established. A supervisor PID alone does not prove listener readiness.
 The checks simulate interruption and do not qualify sudden power loss.
 Machine-native Debian x64 and production deployment remain outside scope.
+
+### PR 13 second review
+
+The [second review](https://github.com/psmfd/copilot-plugin-expertise/pull/13#pullrequestreview-6331098524)
+followed resolution of all 17 original threads at `8379f47`. Both CodeQL
+analyses passed. The four follow-up phases were approved on December 14.
+
+1. [Trust initialization](https://github.com/psmfd/copilot-plugin-expertise/pull/13#discussion_r4913405136).
+   Retry only an identical protected initial checkpoint after directory sync.
+2. [Restart containment](https://github.com/psmfd/copilot-plugin-expertise/pull/13#discussion_r4913405160).
+   Stop a verified registered Debian job in its automatic restart delay.
+3. Require application readiness before completing running upgrades.
+   Preserve the transaction and previous generation on failure.
+4. Run local regressions, controlled fault tests and offline qualification.
+   Record guest and PR evidence under their separate approvals.
+
+#### Second review verification
+
+Local ARM64 macOS tests passed 259/259 with Node 24.17.0, including 251
+in the loopback-only sandbox and eight isolated search tests. No skips.
+Three further lifecycle, adapter and administration runs passed 28/28 each.
+The focused macOS and Clang analysis run passed 54/54. The pinned Node
+24.24.0 runtime, native launcher and administrative checks passed. The
+offline hybrid verifier reached the test timeout once and passed on an
+unchanged rerun. The native build and secret, syntax, link and workflow
+checks passed.
+
+- [Trust and containment](../tests/service-release.test.mjs) cover a
+  simulated sync failure after visible publication, repeat initialization,
+  damaged or advanced state, expiry, definition mismatch and automatic
+  restart. [Supervisor tests](../tests/service-installer.test.mjs) reject
+  unknown ownership, fragment mismatch and PID changes.
+- [Readiness](../tests/service-lifecycle.test.mjs) covers delayed bind,
+  stale startup identifiers, identity substitution, selection mismatch
+  and an unrelated listener. [Administration tests](../tests/service-admin.test.mjs)
+  show the upgrade remains pending through failed readiness, including
+  after schema migration. A retry never reruns the completed migration.
+- Approved disposable macOS ARM64, Debian 13 ARM64 and emulated Debian 13
+  x64 used two synthetic signed releases per target. Repeated initial trust
+  preserved identical bytes and initialization after installation failed.
+  Both Debian targets entered `auto-restart` with the port occupied and
+  accepted independent containment with the delegation withheld. The
+  harness checked disabled and inactive state.
+- Each target started, verified, restarted and booted again. A separate
+  unprivileged process occupied the port during a running upgrade.
+  `upgrade-incomplete`, both generations and the upgrade marker survived.
+  Releasing the port and retrying the same upgrade restored running
+  service, removed the previous generation and allowed verification, stop
+  and uninstall. No host shares, external guest network, workstation
+  installation, production keys or live data. The guest checks simulate
+  faults and do not establish physical power-loss durability.
 
 ### Approved scope and decisions
 

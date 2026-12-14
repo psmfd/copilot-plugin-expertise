@@ -117,7 +117,9 @@ passed local tests and [disposable launchd qualification](service-implementation
 The [installed operator](service-installation.md#installed-operator-boundary)
 now connects the platform providers. The independent
 [hybrid release verifier](service-installation.md#hybrid-release-verification)
-checks the package before operator execution. See the
+checks the package before operator execution. The operator checks
+[readiness](service-installation.md#application-readiness) on start,
+restart, running verification and running upgrade. See the
 [integrated guest results](service-implementation-plan.md#phase-5d-integrated-guest-qualification) for coverage.
 The [Phase 6 review](service-implementation-plan.md#phase-6-regression-documentation-and-review)
 covers the saved trust record and regression evidence. The protected

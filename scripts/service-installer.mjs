@@ -118,15 +118,31 @@ function generationProvider(layout, policy, native, releaseFor, executable) {
   return { verify, preflight, stage, retire };
 }
 
+export function verifyRunningProcess(observe, probe) {
+  function runningPid() {
+    let pid;
+    check(observe(value => { pid = value; }) === "running" && Number.isSafeInteger(pid) && pid > 0);
+    return pid;
+  }
+  const pid = runningPid();
+  check(probe() === String(pid) && runningPid() === pid);
+  return true;
+}
+
 function platformProvider(layout, reservation, records, native, store, bootstrap) {
   const { target, arch } = layout;
   const { serviceUid, serviceGid, installationId } = reservation;
   const account = accountProvider(layout, reservation, records, native, run);
   const receipt = Buffer.from(JSON.stringify({ installationId, unit: layout.supervisor }));
-  function observe() {
+  function observe(onRunning) {
     const registered = records.read("registered.json");
     check(!registered || registered.equals(receipt));
-    return observeSupervisor(layout, Boolean(registered), command);
+    return observeSupervisor(layout, Boolean(registered), command, onRunning);
+  }
+  function ready(selected) {
+    check(account.lookup() && bootstrap.verify(selected));
+    // Only the dedicated identity reads private state or connects to TLS.
+    return verifyRunningProcess(observe, () => native("ready", String(serviceUid), String(serviceGid), installationId));
   }
   function state(operation) {
     check(account.lookup() && ["stopped", "absent"].includes(observe()));
@@ -159,7 +175,7 @@ function platformProvider(layout, reservation, records, native, store, bootstrap
     check(false);
   }
   return {
-    inspect, provision: account.provision,
+    inspect, ready, provision: account.provision,
     initialize: () => state("initialize"), migrate: () => state("migrate"),
     register: () => transition("register", "stopped"), unregister: () => transition("unregister", "absent"),
     start: () => transition("start", "running"), stop: () => transition("stop", "stopped"),

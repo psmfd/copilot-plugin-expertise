@@ -1,12 +1,15 @@
 // Installed operator bundle only. The native platform bridge drops all
 // privileges before entering this module. No administrative routes.
+import { X509Certificate } from "node:crypto";
+import { connect } from "node:tls";
+import { setTimeout as delay } from "node:timers/promises";
 import { spawnSync } from "node:child_process";
-import { validGeneration } from "../service/installation-manifest.mjs";
+import { exactKeys, parseMetadata, validDigest, validGeneration } from "../service/installation-manifest.mjs";
 import { basename, dirname, join } from "node:path";
 import { mkdirSync, readdirSync, writeFileSync, unlinkSync } from "node:fs";
 import { assertServiceIdentity, platformLayout } from "../service/platform-layout.mjs";
-import { validInstallationId } from "../service/service-config.mjs";
-import { verifyProtectedDirectory } from "../service/protected-paths.mjs";
+import { parseServiceConfig, validInstallationId } from "../service/service-config.mjs";
+import { readProtectedMetadata, verifyProtectedDirectory } from "../service/protected-paths.mjs";
 import { offlineState } from "./service-admin-state.mjs";
 
 export function descriptorAcl(program) {
@@ -40,6 +43,49 @@ export function initializePrivateTree(layout, policy) {
   if (result.status !== 0 || result.error) throw new Error("Identity initialization failed.");
 }
 
+// Only the verified worker uses this probe. No SQLite access, credential,
+// HTTP request or application data is needed while the service is running.
+function handshake(port, cert, instance, timeout) {
+  const protocol = "expertise-" + instance;
+  const pin = new X509Certificate(cert).raw;
+  return new Promise((resolve, reject) => {
+    const socket = connect({ host: "127.0.0.1", port, servername: "localhost",
+      ca: cert, rejectUnauthorized: true, minVersion: "TLSv1.2", ALPNProtocols: [protocol] });
+    const timer = setTimeout(() => socket.destroy(), timeout);
+    socket.once("secureConnect", () => {
+      if (socket.alpnProtocol === protocol && socket.getPeerCertificate().raw?.equals(pin)) resolve();
+      else reject(new Error("Wrong readiness identity."));
+      socket.destroy();
+    });
+    socket.once("error", reject);
+    socket.once("close", () => {
+      clearTimeout(timer);
+      reject(new Error("Readiness connection closed."));
+    });
+  });
+}
+
+export async function probeReadiness(layout, policy, config, timeout = 30000) {
+  const deadline = performance.now() + timeout;
+  const cert = readProtectedMetadata(layout.certificate, policy, 65536);
+  const read = () => readProtectedMetadata(join(layout.temporary, "ready.json"), policy, 4096);
+  while (performance.now() < deadline) {
+    try {
+      const bytes = read();
+      const record = parseMetadata(bytes, 4096);
+      const fields = ["installationId", "generation", "manifestSha256", "port"];
+      if (exactKeys(record, [...fields, "pid", "instance"]) &&
+          fields.every(key => record[key] === config[key]) && validDigest(record.instance) &&
+          Number.isSafeInteger(record.pid) && record.pid > 0) {
+        await handshake(config.port, cert, record.instance, Math.min(2000, deadline - performance.now()));
+        if (bytes.equals(read()) && performance.now() < deadline) return record.pid;
+      }
+    } catch { /* A stale record can remain until the next listener binds. */ }
+    await delay(100);
+  }
+  throw new Error("Service readiness unconfirmed.");
+}
+
 if (import.meta.main) {
   try {
     const [operation, uid, gid, installationId] = process.argv.slice(2);
@@ -59,7 +105,14 @@ if (import.meta.main) {
     const policy = { privateRoot: layout.state, serviceUid,
       inspectAcl: descriptorAcl(join(operator, "platform")) };
     if (operation === "initialize") initializePrivateTree(layout, policy);
-    console.log(offlineState(layout, policy, installationId, operation));
+    if (operation === "ready") {
+      const config = parseServiceConfig(readProtectedMetadata(layout.configuration, { inspectAcl: policy.inspectAcl }, 16384));
+      if (config.installationId !== installationId || config.serviceUid !== serviceUid ||
+          config.serviceGid !== serviceGid) throw new Error();
+      console.log(await probeReadiness(layout, policy, config));
+    } else {
+      console.log(offlineState(layout, policy, installationId, operation));
+    }
   } catch {
     console.error("Service state operation refused.");
     process.exitCode = 1;

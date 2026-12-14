@@ -75,6 +75,7 @@ export function createAdapterServer(gateway, { tls = null } = {}) {
   };
   const server = tls === null ? createHttpServer(handler) : createHttpsServer({
     cert: tls.cert, key: tls.key, minVersion: "TLSv1.2",
+    ...(tls.instance ? { ALPNProtocols: ["http/1.1", "expertise-" + tls.instance] } : {}),
   }, handler);
   server.headersTimeout = 10_000;
   server.requestTimeout = 15_000;

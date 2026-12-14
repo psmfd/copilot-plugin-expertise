@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { EventEmitter, once } from "node:events";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { probeReadiness } from "../scripts/service-state-worker.mjs";
 import { createAdapterCredential } from "../service/adapter-auth.mjs";
 import { createPinnedAdapterClient } from "../service/adapter-client.mjs";
 import { createAdapterServer } from "../service/adapter-server.mjs";
@@ -46,7 +47,9 @@ function fixture(t) {
   writeFileSync(layout.key, tls.key, { mode: 0o600 });
   const { identity } = readServiceIdentity(layout, policy, installationId);
   initializeDatabase(layout.database, policy, identity);
-  const start = (port, extra = {}) => startLifecycle(layout, { installationId, port, ...extra }, policy);
+  const start = (port, extra = {}) => startLifecycle(layout, {
+    installationId, generation: "one", manifestSha256: "a".repeat(64), port, ...extra,
+  }, policy);
   return { layout, start, tls, other, policy };
 }
 
@@ -141,4 +144,45 @@ test("signals bound shutdown even with an incomplete TLS handshake", { timeout: 
     socket.destroy();
     await stop();
   }
+});
+
+test("readiness requires the live startup instance, selected bytes and pinned TLS peer", async t => {
+  const { start, layout, policy, tls, other } = fixture(t);
+  const reservation = await reserve();
+  const port = reservation.address().port;
+  await release(reservation);
+  const config = { installationId, generation: "one", manifestSha256: "a".repeat(64), port };
+  const probe = (extra = {}, timeout = 300) => probeReadiness(layout, policy, { ...config, ...extra }, timeout);
+  const file = join(layout.temporary, "ready.json");
+  const early = probe({}, 3000);
+  await delay(125);
+  const one = await start(port);
+  let stale;
+  try {
+    assert.equal(await early, process.pid);
+    stale = readFileSync(file);
+    for (const mismatch of [{ generation: "two" }, { manifestSha256: "b".repeat(64) }, { installationId: "foreign" }]) {
+      await assert.rejects(probe(mismatch));
+    }
+    writeFileSync(layout.certificate, other.cert);
+    await assert.rejects(probe());
+    writeFileSync(layout.certificate, tls.cert);
+  } finally { await one.close(); }
+  const otherListener = await reserve(port);
+  const connections = new Set();
+  otherListener.on("connection", s => connections.add(s));
+  try { await assert.rejects(probe()); }
+  finally {
+    for (const socket of connections) socket.destroy();
+    await release(otherListener);
+  }
+  const next = await start(port);
+  try {
+    const fresh = readFileSync(file);
+    assert.notDeepEqual(stale, fresh);
+    writeFileSync(file, stale);
+    await assert.rejects(probe());
+    writeFileSync(file, fresh);
+    assert.equal(await probe({}, 2000), process.pid);
+  } finally { await next.close(); }
 });
