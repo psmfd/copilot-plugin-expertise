@@ -387,7 +387,10 @@ The [offline state inspector](../scripts/service-admin-state.mjs) opens
 the database read-only to check its identity, integrity and schema. Run
 it under the service identity when the daemon is stopped. For live service checks, use the supervised PID and the TLS probe below.
 
-If status reports `upgrade-incomplete`, retry the same trusted release.
+If status reports `upgrade-incomplete`, check the
+[recovery evidence](#upgrade-recovery-and-ordinary-stop) before retrying
+the same trusted release. A version 1 upgrade with no marker needs
+[independent recovery](#containing-a-pending-version-1-upgrade).
 The recorded target binds the digest and generation. Administration blocks
 unrelated changes and refuses to start the old selection after migration.
 If status reports `removal-incomplete`, retry uninstall. Preserve evidence
@@ -447,27 +450,41 @@ for new upgrades.
 #### Containing a pending version 1 upgrade
 
 An exact retry requires the original protected upgrade marker bound to
-this installation and release pair. If the marker is missing after local
-cleanup, use the updated independent verifier with the same reservation,
-current authority and both signed release packages.
+this installation and release pair. If the marker is missing, confirm
+`status` reports `upgrade-incomplete` for the pending generation. Compare
+the protected selection with the checkpoint’s active and retained
+generations and manifest digests. A missing marker alone cannot tell
+you whether local work began.
 
-1. Confirm `status` reports `upgrade-incomplete`. Request `stop` for the
-   exact replacement generation. The verifier checks the protected
-   selection, completed retirement, registration receipt and signed
-   supervisor definition before controlling the job directly. It requires
-   the absence of both upgrade and removal markers.
-2. Confirm `stop` reports `stopped` and `status` still reports
-   `upgrade-incomplete`. Repeating the stop is safe. If verification
-   fails, including a damaged marker or expired authorization, follow
-   [independent containment](#interrupted-operations-and-containment).
-   Never delete a marker to make this check pass.
-3. Leave the job disabled. Preserve the checkpoint, both releases,
-   configuration, registration and any surviving transaction evidence.
-   Request independent administrator review of the installation identity,
-   signed release pair and original change authorization. Obtain an
-   independently authorized recovery procedure before restoring service.
-   The current PID and supervisor state cannot establish historical
-   intent. Do not fabricate a marker, reset trust or retry automatically.
+- **Previous generation still selected.** The interruption may have
+  occurred after checkpoint publication and before marker creation.
+  The previous job may still serve or restart. Do not assume the
+  replacement ran. Ordinary `stop` and exact retry are blocked. Obtain
+  an independently signed `contain` grant bound to the installation UUID,
+  unchanged checkpoint and verified installed supervisor definition.
+  Request [`emergency-stop`](#interrupted-operations-and-containment)
+  through the independent verifier. Confirm the job is disabled and
+  inactive and the checkpoint remains pending.
+- **Replacement selected and retirement complete.** Use the updated
+  independent verifier with the original reservation, current authority
+  and both signed packages. Request `stop` for the exact replacement.
+  The verifier checks the protected selection, completed retirement,
+  registration receipt, signed definition and absence of upgrade and
+  removal markers. Confirm `stopped` and that `status` still reports
+  `upgrade-incomplete`. Repeating the stop is safe.
+
+If the evidence conflicts, the marker is damaged or ordinary stop fails,
+follow [independent containment](#interrupted-operations-and-containment).
+If containment cannot be verified, treat the job as potentially active
+and escalate to the administrator. Never delete records to force a match.
+
+After containment, leave the job disabled. Preserve the checkpoint,
+both releases, configuration, registration and transaction evidence.
+Request independent review of the installation identity, signed release
+pair and original change authorization. Obtain an independently authorized
+recovery procedure before restoring service. A PID or supervisor state
+cannot establish historical intent. Do not fabricate a marker, reset
+trust or retry automatically.
 
 ### Application readiness
 
@@ -532,9 +549,11 @@ interrupted start or stop. The controller reports `install-incomplete`
 or `upgrade-incomplete` for that generation without executing its operator.
 A registered Debian unit with the expected fragment, a zero main PID and
 `activating/auto-restart` can also be stopped during its restart delay.
-Independent emergency containment requires a signed grant and verified
-definition. Confirm
-that the unit is disabled and inactive before proceeding.
+On macOS, the independent verifier can disable and unload a registered
+`KeepAlive` job between restart attempts. It checks the registration,
+definition and loaded job path, then confirms the job is unloaded and
+disabled. A loaded job alone cannot establish readiness. Emergency
+containment requires a signed grant on both platforms.
 Unknown states and unregistered running jobs remain blocked.
 
 Use the independent [trust controller](../scripts/service-release-trust.mjs)

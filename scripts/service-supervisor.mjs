@@ -51,13 +51,29 @@ export function controlSupervisor(target, arch, operation, verifyDefinition, boo
 // Recognize specific incomplete transitions only for a registered job. Never
 // interpret an unavailable system domain as evidence that a unit is absent.
 export function observeSupervisor(layout, registered, query, onRunning = () => {}) {
+  return inspectSupervisor(layout, registered, query, onRunning, false);
+}
+
+// Only the independent verifier calls this after checking the protected
+// registration receipt and definition. KeepAlive can leave a job loaded
+// between processes. Loaded is sufficient for bootout, never for readiness.
+export function observeRegisteredForStop(layout, query) {
+  return inspectSupervisor(layout, true, query, () => {}, true);
+}
+
+function inspectSupervisor(layout, registered, query, onRunning, forStop) {
   const unclear = () => { throw new Error("Unknown service state."); };
   if (layout.target === "macos") {
     const report = query("/bin/launchctl", ["print", "system/" + label]);
     if (report.status === 0) {
+      const paths = report.stdout.split("\n").map(line => line.trim()).filter(line => line.startsWith("path = "));
+      if (!registered || !paths.includes("path = " + layout.supervisor)) unclear();
+      if (forStop) {
+        if (paths.length !== 1) unclear();
+        return "loaded";
+      }
       const pid = /^\s*pid = ([1-9]\d*)\s*$/m.exec(report.stdout);
-      if (!registered || !pid || !/^\s*state = running\s*$/m.test(report.stdout) ||
-        !report.stdout.split("\n").some(line => line.trim() === "path = " + layout.supervisor)) unclear();
+      if (!pid || !/^\s*state = running\s*$/m.test(report.stdout)) unclear();
       onRunning(Number(pid[1]));
       return "running";
     }

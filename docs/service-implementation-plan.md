@@ -1013,6 +1013,63 @@ The approved scope separates containment from recovery.
   stop, unchanged trust bytes, blocked retry and refusal of mismatched
   or conflicting evidence. Prior guest evidence covers version 2 only.
 
+### PR 13 fifth review
+
+The user approved both findings in the [review of 1f039e8](https://github.com/psmfd/copilot-plugin-expertise/pull/13#pullrequestreview-6333042296).
+
+- [macOS containment](https://github.com/psmfd/copilot-plugin-expertise/pull/13#discussion_r4914945444).
+  A registered KeepAlive job may be loaded without a running process.
+  The [supervisor](../scripts/service-supervisor.mjs) accepts a unique
+  matching launchd path for independent containment after verification
+  of the registration and definition. The verifier disables and unloads
+  the job and requires confirmation of both. Readiness still requires
+  a running process.
+- [Version 1 recovery](service-installation.md#containing-a-pending-version-1-upgrade).
+  When the previous generation remains selected without an upgrade marker,
+  treat it as potentially active. Require independently authorized emergency
+  containment, preserve the pending checkpoint and seek separate recovery.
+- [Synthetic regression tests](../tests/service-release.test.mjs) reproduced
+  the launchd refusal before the fix. Both containment paths now pass.
+  Tests cover conflicting paths, ineffective control, repeated stop,
+  preserved trust bytes and separate authorization for the previous job.
+  The macOS subset passed 60/60. Adding administration tests yielded
+  80/81 with one sandbox denial binding a loopback listener.
+- The approved isolated rerun passed all 268 synthetic tests on macOS
+  ARM64 with Node 24.17.0. The loopback sandbox passed 260/260, including
+  the previously blocked administration test and both containment cases.
+  The eight search tests passed in their own sandbox. Job control was
+  simulated in the local suite.
+
+#### Fourth and fifth review guest verification
+
+The user approved disposable retests and publication to PR #13 after
+validation. Each guest used the standalone verifier, two synthetic
+hybrid-signed releases and pinned Node 24.24.0. The test harness placed
+a version 1 pending checkpoint at two points in the installation lifecycle.
+This reproduces the saved state, without simulating power loss. Only
+the disposable fixture harness restored its own snapshots between cases
+and for cleanup. Operators must follow the [independent recovery procedure](service-installation.md#containing-a-pending-version-1-upgrade).
+
+| Disposable target | Observed restart delay | Previous selection | Replacement after retirement | Cold boot |
+|---|---|---|---|---|
+| macOS 15.7.7 ARM64 | launchd `spawn scheduled`, no PID | Signed emergency stop passed | Two ordinary stops passed | Disabled and unloaded |
+| Debian 13 ARM64 | systemd `auto-restart` | Signed emergency stop passed | Two ordinary stops passed | Disabled and inactive |
+| Debian 13 x64 under emulation | systemd `auto-restart` | Signed emergency stop passed | Two ordinary stops passed | Disabled and inactive |
+
+- With the previous generation selected, ordinary stop, exact retry and
+  unsigned emergency stop were refused. A signed containment grant stopped
+  the job. With the replacement selected, a synthetic loopback listener
+  occupied its port to exercise actual supervisor restart behavior.
+- Both paths preserved the checkpoint bytes and `upgrade-incomplete`.
+  Retry remained blocked after containment. A further stop after cold
+  boot preserved the same bytes. Verification and uninstall passed after
+  the harness restored the completed test fixture.
+- The initial Debian media lacked three build dependencies and the first
+  ARM64 check counted virtual interfaces. Fresh overlays used corrected
+  media, signed Debian indexes, no network adapters and no default route.
+  The macOS clone used isolated DHCP and guest sockets. No host shares,
+  host elevation, external guest network or production installation.
+
 ### Approved scope and decisions
 
 Follow the [ADR-004 platform layout and roles](../adrs/004-production-service-boundaries.md#protected-installation-and-layout).

@@ -3,6 +3,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { observeSupervisor, supervisorPlan } from "../scripts/service-supervisor.mjs";
 import { algorithms, keyId, verifyPair } from "../service/hybrid-signatures.mjs";
 import { buildRelease } from "../scripts/build-service-release.mjs";
 import { authorizeSelection, authorityRecord, catalogRecord, digest256, digest384, encode,
@@ -549,7 +550,7 @@ test("markerless v1 stop contains only a verified retired upgrade and never reco
   io.query = (_, args) => {
     if (two.layout.target === "macos") {
       const label = '"io.github.psmfd.copilot-expertise"';
-      if (!requests) return { status: 0, stdout: "state = running\npid = 12\npath = " + supervisor };
+      if (!requests) return { status: 0, stdout: "state = waiting\npath = " + supervisor };
       return args[0] === "print" ? { status: 113, stderr: "Could not find service " + label }
         : { status: 0, stdout: "disabled services\n" + label + " => disabled" };
     }
@@ -570,6 +571,25 @@ test("markerless v1 stop contains only a verified retired upgrade and never reco
     assert.throws(stop);
     unlinkSync(path);
   }
+  // The checkpoint may have been published before the marker was created.
+  // A still-selected predecessor requires separate containment authority.
+  unlinkSync(configuration);
+  writeFileSync(configuration, encode({ ...JSON.parse(config), generation: state.retained.generation,
+    manifestSha256: state.retained.manifestSha256 }), { mode: 0o444 });
+  assert.throws(stop);
+  assert.throws(upgrade);
+  assert.equal(requests, 0);
+  assert.deepEqual(io.bytes, saved);
+  const grant = recoveryRecord(saved, two.reservation.installationId, 31000, 33000, digest256(definition));
+  const emergency = { ...two, now: 32000, containment: signed("contain", grant) };
+  assert.throws(() => containInstallation(two, saved, io.query, io.control));
+  assert.equal(requests, 0);
+  assert.equal(containInstallation(emergency, saved, io.query, io.control).status, "stopped");
+  assert.equal(requests, 1);
+  assert.deepEqual(io.bytes, saved);
+
+  // Restore the separate replacement-selected scenario.
+  requests = 0;
   for (const change of [{ generation: "one" }, { manifestSha256: "0".repeat(64) }, { port: 42001 }]) {
     unlinkSync(configuration);
     writeFileSync(configuration, encode({ ...JSON.parse(config), ...change }), { mode: 0o444 });
@@ -604,4 +624,54 @@ test("markerless v1 stop contains only a verified retired upgrade and never reco
   assert.equal(io.calls.length, 0);
   assert.equal(commits, 0);
   assert.deepEqual(io.bytes, saved);
+});
+
+test("macOS containment unloads a verified KeepAlive job between attempts and confirms disabled", t => {
+  const { build, first } = bundle(t);
+  const one = build(first, 1);
+  const state = initialTrust(roots, one.delegation, now);
+  state.active = verifyRelease(one).verified.selection;
+  const bytes = encode(state);
+  const { installationId } = one.reservation;
+  const base = one.policy.anchor;
+  const supervisor = join(base, "unit");
+  const layout = { ...platformLayout("macos", "arm64"), supervisor, configuration: join(base, "config") };
+  const containment = signed("contain", recoveryRecord(bytes, installationId, 31000, 33000, digest256("definition")));
+  const inputs = { ...one, layout, containment, now: 32000 };
+  writeFileSync(join(base, "registered.json"), encode({ installationId, unit: supervisor }), { mode: 0o600 });
+  writeFileSync(supervisor, "definition", { mode: 0o444 });
+  const label = '"io.github.psmfd.copilot-expertise"';
+  const loaded = "state = spawn scheduled\npath = " + supervisor;
+  let report = loaded;
+  let disabled = false;
+  const query = (_, args) => {
+    if (args[0] === "print-disabled") return { status: 0,
+      stdout: "disabled services\n" + label + (disabled ? " => disabled" : " => enabled") };
+    return report === null ? { status: 113, stderr: "Could not find service " + label }
+      : { status: 0, stdout: report };
+  };
+  const actions = [];
+  const control = (target, arch, operation, verify) => {
+    for (const [, action] of supervisorPlan(target, arch, operation)) {
+      assert.ok(verify());
+      actions.push(action);
+      if (action === "disable") disabled = true;
+      if (action === "bootout") report = null;
+    }
+  };
+  const stop = () => containInstallation(inputs, bytes, query, control);
+  assert.throws(() => observeSupervisor(layout, true, query));
+  for (const invalid of ["state = waiting", loaded + "-other", loaded + "\npath = /foreign"]) {
+    report = invalid;
+    assert.throws(stop);
+  }
+  assert.deepEqual(actions, []);
+  report = loaded;
+  // A successful command alone cannot prove the job was unloaded.
+  assert.throws(() => containInstallation(inputs, bytes, query, () => {}), /Untrusted service release/);
+  assert.equal(stop().status, "stopped");
+  assert.equal(stop().status, "stopped");
+  assert.deepEqual(actions, ["disable", "bootout"]);
+  assert.equal(disabled, true);
+  assert.equal(report, null);
 });

@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { lstatSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { controlSupervisor, observeSupervisor } from "./service-supervisor.mjs";
+import { controlSupervisor, observeRegisteredForStop } from "./service-supervisor.mjs";
 import { keyId } from "../service/hybrid-signatures.mjs";
 import { exactKeys, parseMetadata, validGeneration } from "../service/installation-manifest.mjs";
 import { parseServiceConfig } from "../service/service-config.mjs";
@@ -283,7 +283,7 @@ function stopRegistered(layout, policy, installationId, definition, verifySelect
   }
   function observe() {
     verify();
-    return observeSupervisor(layout, true, query);
+    return observeRegisteredForStop(layout, query);
   }
   const before = observe();
   if (before !== "stopped") {
