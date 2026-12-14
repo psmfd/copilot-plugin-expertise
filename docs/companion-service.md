@@ -119,7 +119,10 @@ now connects the platform providers. The independent
 [hybrid release verifier](service-installation.md#hybrid-release-verification)
 checks the package before operator execution. The operator checks
 [readiness](service-installation.md#application-readiness) on start,
-restart, running verification and running upgrade. See the
+restart, running verification and running upgrade. The
+[upgrade checkpoint](service-installation.md#upgrade-recovery-and-ordinary-stop)
+preserves the original running or stopped state across an authorized stop
+and a failed final write. See the
 [integrated guest results](service-implementation-plan.md#phase-5d-integrated-guest-qualification) for coverage.
 The [Phase 6 review](service-implementation-plan.md#phase-6-regression-documentation-and-review)
 covers the saved trust record and regression evidence. The protected

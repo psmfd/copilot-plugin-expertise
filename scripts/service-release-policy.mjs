@@ -118,7 +118,19 @@ export function verifyCatalog(document, authority, layout, now, retainedDigest =
 
 const selectionFields = ["version", "generation", "sequence", "schema", "signer", "manifestSha256", "digest"];
 
-export function checkCheckpoint({ authority, active, retained, pending }) {
+export function checkCheckpoint(state) {
+  const { version, authority, active, retained, pending, upgradeIntent } = state;
+  const fields = ["version", "root", "authority", "active", "retained", "pending"];
+  check(version === 1 || version === 2);
+  if (version === 2) {
+    fields.push("upgradeIntent");
+    if (pending === "upgrade") {
+      check(exactKeys(upgradeIntent, ["installationId", "desiredState"]) &&
+        validInstallationId(upgradeIntent.installationId) &&
+        ["running", "stopped"].includes(upgradeIntent.desiredState));
+    } else check(upgradeIntent === null);
+  }
+  check(exactKeys(state, fields));
   check(exactKeys(authority, ["sequence", "digest", "revoked"]) && positive(authority.sequence) &&
     hash(authority.digest) && Array.isArray(authority.revoked) && authority.revoked.length <= 256 &&
     authority.revoked.every(hash) && unique(authority.revoked));

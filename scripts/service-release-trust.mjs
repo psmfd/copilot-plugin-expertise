@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { controlSupervisor, observeSupervisor } from "./service-supervisor.mjs";
 import { keyId } from "../service/hybrid-signatures.mjs";
 import { exactKeys, parseMetadata, validGeneration } from "../service/installation-manifest.mjs";
+import { parseServiceConfig } from "../service/service-config.mjs";
 import { platformLayout } from "../service/platform-layout.mjs";
 import { digestProtectedFile, readProtectedMetadata } from "../service/protected-paths.mjs";
 import { checkCheckpoint, digest256, encode, requireRelease as check, verifyAuthority, verifyRecovery } from "./service-release-policy.mjs";
@@ -13,7 +14,8 @@ import { verifyRelease, verifyRetained } from "./service-release-verifier.mjs";
 
 export function initialTrust(roots, delegation, now) {
   const authority = verifyAuthority(delegation, roots, null, now).state;
-  return { version: 1, root: keyId("authority", roots), authority, active: null, retained: null, pending: null };
+  return { version: 2, root: keyId("authority", roots), authority, active: null, retained: null,
+    pending: null, upgradeIntent: null };
 }
 
 // Called under the same verifier lock as commit. Lock acquisition syncs
@@ -22,13 +24,17 @@ export function initializeTrust(io, { firstProvisioning, roots, delegation }, no
   check(firstProvisioning === true);
   const initial = encode(initialTrust(roots, delegation, now));
   if (!io.exists()) return io.commit(null, initial);
-  check(io.read().equals(initial));
+  const existing = io.read();
+  if (existing.equals(initial)) return;
+  // A visible first publication by v1 is also idempotent. Leave it
+  // byte-for-byte intact until an authorized checkpoint mutation.
+  const { upgradeIntent, ...legacy } = JSON.parse(initial);
+  check(existing.equals(encode({ ...legacy, version: 1 })));
 }
 
 function readTrust(bytes, roots) {
   const state = parseMetadata(bytes, 65536);
-  check(exactKeys(state, ["version", "root", "authority", "active", "retained", "pending"]) &&
-    state.version === 1 && state.root === keyId("authority", roots));
+  check(state?.root === keyId("authority", roots));
   checkCheckpoint(state);
   return state;
 }
@@ -37,7 +43,22 @@ export function updateDelegation(io, roots, delegation, now) {
   const prior = io.read();
   const state = readTrust(prior, roots);
   const authority = verifyAuthority(delegation, roots, state.authority, now).state;
-  io.commit(prior, encode({ ...state, authority }));
+  // An authority change must never infer the intent of a legacy upgrade.
+  const next = state.pending === null ? { ...state, version: 2, upgradeIntent: null } : state;
+  io.commit(prior, encode({ ...next, authority }));
+}
+
+// A v1 upgrade can only be migrated while its protected local marker
+// still proves the original intent for this installation and release pair.
+function legacyIntent(io, previous, reservation) {
+  const marker = parseMetadata(io.readUpgrade(), 16384);
+  check(exactKeys(marker, ["previous", "next", "resume"]) && typeof marker.resume === "boolean");
+  for (const [config, release] of [[marker.previous, previous.retained], [marker.next, previous.active]]) {
+    parseServiceConfig(encode(config));
+    check(["installationId", "port", "serviceUid", "serviceGid"].every(k => config[k] === reservation[k]) &&
+      config.generation === release.generation && config.manifestSha256 === release.manifestSha256);
+  }
+  return { installationId: reservation.installationId, desiredState: marker.resume ? "running" : "stopped" };
 }
 
 function evidence({ selection, pins, publicKey }) {
@@ -59,10 +80,11 @@ export function dispatchVerified(args, inputs, io) {
   const retry = previous.pending === "restore" ? "upgrade" : previous.pending;
   if (previous.pending) {
     check(generation === previous.active.generation);
+    if (previous.upgradeIntent) check(previous.upgradeIntent.installationId === reservation.installationId);
     if (action === "status") {
       return { command: action, status: retry + "-incomplete", dryRun: false };
     }
-    check(action === retry);
+    check(action === retry || (action === "stop" && previous.pending === "upgrade"));
   }
   if (inputs.resume) check(previous.pending && action === retry);
   const directory = name => join(layout.runtime, "releases", name);
@@ -85,19 +107,32 @@ export function dispatchVerified(args, inputs, io) {
   const request = { target: layout.target, arch: layout.arch, reservation, selected: evidence(verified),
     retained: prior && evidence(prior) };
   const operator = join(directory(generation), "operator");
+  let upgradeIntent = previous.upgradeIntent ?? null;
+  if (previous.version === 1 && previous.pending === "upgrade") {
+    upgradeIntent = legacyIntent(io, previous, reservation);
+  }
   if (changed && !preview) {
     const preflight = io.run(operator, { ...request, args: [action, "--dry-run"] });
     check(preflight.command === action && preflight.dryRun === true && preflight.status === "ready");
+    if (installed && action === "upgrade") {
+      upgradeIntent = { installationId: reservation.installationId, desiredState: preflight.desiredState };
+    }
   }
-  const intent = action === "upgrade" && !installed ? "restore" : action;
-  const pending = { ...previous, authority, active: next, retained, pending: changed ? intent : previous.pending };
-  const checkpoint = encode(pending);
-  if (!preview && deploy && !checkpoint.equals(bytes)) io.commit(bytes, checkpoint);
-  const result = io.run(operator, { ...request, args });
+  const operation = action === "upgrade" && !installed ? "restore" : action;
+  const pending = { ...previous, version: 2, authority, active: next, retained,
+    pending: changed ? operation : previous.pending, upgradeIntent };
+  let checkpoint = bytes;
+  if (!preview && deploy) {
+    checkCheckpoint(pending);
+    checkpoint = encode(pending);
+    if (!checkpoint.equals(bytes)) io.commit(bytes, checkpoint);
+  }
+  const result = io.run(operator, { ...request, args, upgradeIntent, beginning: Boolean(changed && upgradeIntent) });
   check(result.command === action && result.dryRun === (option === "--dry-run"));
+  if (action === "stop") check(result.status === "stopped");
   if (!preview && deploy && pending.pending) {
-    check(["running", "stopped"].includes(result.status));
-    io.commit(checkpoint, encode({ ...pending, retained: null, pending: null }));
+    check(upgradeIntent ? result.status === upgradeIntent.desiredState : ["running", "stopped"].includes(result.status));
+    io.commit(checkpoint, encode({ ...pending, retained: null, pending: null, upgradeIntent: null }));
   }
   return result;
 }
@@ -146,6 +181,12 @@ export function trustedOperation(args, trusted) {
     hasSelection() {
       return [layout.configuration, layout.configuration + ".upgrade", layout.configuration + ".removing"]
         .some(path => Boolean(lstatSync(path, { throwIfNoEntry: false })));
+    },
+    readUpgrade() {
+      const path = layout.configuration + ".upgrade";
+      const bytes = readProtectedMetadata(path, policy, 16384);
+      check(digestProtectedFile(path, policy, 16384, 0o600).sha256 === digest256(bytes));
+      return bytes;
     },
     read() {
       const bytes = readProtectedMetadata(record, policy, 65536);

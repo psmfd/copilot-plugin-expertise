@@ -38,7 +38,13 @@ function inspect(platform, layout, reservation, command) {
 
 // Platform inputs are resolved by a protected caller, never a CLI path,
 // environment variable, service response or downloaded package.
-async function execute(command, dryRun, { target, arch, reservation, store, platform, release, bootstrap }) {
+function matches(config, release) {
+  return config && release && config.generation === release.generation &&
+    config.manifestSha256 === release.manifestSha256;
+}
+
+async function execute(command, dryRun, { target, arch, reservation, store, platform, release, bootstrap,
+  priorRelease, upgradeIntent, beginning }) {
   const layout = platformLayout(target, arch);
   requireValid(bootstrap && typeof bootstrap.verify === "function");
   const verifyBootstrap = config => {
@@ -64,6 +70,31 @@ async function execute(command, dryRun, { target, arch, reservation, store, plat
   };
   const pending = store.pending(layout);
   const removing = store.removing(layout);
+  // Installed requests always carry a verifier decision, including null
+  // when no upgrade is pending. A local marker cannot create authority.
+  requireValid(!pending || upgradeIntent !== null);
+  // Only the independent verifier supplies priorRelease and upgradeIntent.
+  // Recheck the selection, local marker and registration under the admin lock.
+  if (priorRelease || upgradeIntent) {
+    requireValid(priorRelease && !removing && observed.account && observed.supervisor !== "absent" &&
+      (matches(current, priorRelease) || matches(current, release)));
+    if (upgradeIntent) {
+      requireValid(["stop", "upgrade"].includes(command) &&
+        upgradeIntent.installationId === reservation.installationId &&
+        ["running", "stopped"].includes(upgradeIntent.desiredState));
+      if (beginning) requireValid(!pending && matches(current, priorRelease) &&
+        observed.supervisor === upgradeIntent.desiredState);
+      if (pending) {
+        requireValid(matches(pending.previous, priorRelease) && matches(pending.next, release) &&
+          pending.resume === (upgradeIntent.desiredState === "running"));
+      } else if (matches(current, release)) {
+        // The operator already finished, but final trust publication failed.
+        requireValid(store.retired(layout, priorRelease));
+      }
+    } else {
+      requireValid(!pending && matches(current, priorRelease) && (dryRun || command === "preflight"));
+    }
+  }
   if (removing) {
     binding(removing, reservation);
     requireValid(!pending && !current && observed.account && observed.supervisor === "absent");
@@ -89,14 +120,17 @@ async function execute(command, dryRun, { target, arch, reservation, store, plat
     if (command === "status") return result("recovery-required");
     // A failed stop or start inside an upgrade leaves the verifier pinned
     // to that upgrade. Reconcile only the exact interrupted transaction.
-    const retry = command === "upgrade" && pending && !dryRun &&
-      pending.next.generation === release.generation && pending.next.manifestSha256 === release.manifestSha256;
+    const retry = command === "upgrade" && !dryRun && (upgradeIntent || matches(pending?.next, release));
     requireValid(current && observed.account && (command === "stop" || retry));
-    if (retry) binding(pending.next, reservation);
+    if (retry && pending) binding(pending.next, reservation);
     verifyBootstrap(current);
     await transition("stop", "stopped");
   }
   if (command === "stop") {
+    if (upgradeIntent) {
+      if (pending && observed.supervisor === "stopped") bootstrap.preflight(pending.previous, pending.next);
+      else verifyBootstrap(current);
+    }
     if (observed.supervisor === "running") await transition("stop", "stopped");
     requireValid(observed.supervisor === "stopped");
     return result("stopped");
@@ -137,6 +171,10 @@ async function execute(command, dryRun, { target, arch, reservation, store, plat
   store.preflight(layout, next);
   const previous = pending?.previous ?? current;
   bootstrap.preflight(previous, next);
+  if (dryRun && command === "upgrade" && priorRelease && !upgradeIntent) {
+    requireValid(["running", "stopped"].includes(observed.supervisor));
+    return { ...result("ready"), desiredState: observed.supervisor };
+  }
   if (command === "preflight" || dryRun) return result("ready");
 
   // Publish configuration last. A verified but unselected generation can be
@@ -152,9 +190,12 @@ async function execute(command, dryRun, { target, arch, reservation, store, plat
     await platform.initialize(layout, reservation);
     observed = check();
   }
-  const resume = pending?.resume ?? (observed.supervisor === "running" && !same);
+  const resume = upgradeIntent ? upgradeIntent.desiredState === "running" :
+    pending?.resume ?? (observed.supervisor === "running" && !same);
   if (current && !same && !pending) store.begin(layout, current, next, resume);
-  if (!same && observed.supervisor === "running") await transition("stop", "stopped");
+  if ((!same || upgradeIntent?.desiredState === "stopped") && observed.supervisor === "running") {
+    await transition("stop", "stopped");
+  }
   if (observed.state === "upgrade-required") {
     requireValid(command === "upgrade" && (observed.supervisor === "stopped" ||
       (!current && observed.supervisor === "absent")));
@@ -176,6 +217,7 @@ async function execute(command, dryRun, { target, arch, reservation, store, plat
     await transition("start", "running");
   }
   if (observed.supervisor === "running") await confirmRunning(next);
+  if (upgradeIntent) requireValid(observed.supervisor === upgradeIntent.desiredState);
   if (pending || (current && !same)) store.finish(layout, next);
   return result(observed.supervisor);
 }

@@ -187,5 +187,10 @@ export function localAdminFiles({ anchor, inspectAcl, publicKey, source, sourceP
     }
   }
 
-  return Object.freeze({ exclusive, current, verify, preflight, stage, select, remove, removing, pending, begin, finish });
+  function retired(layout, record) {
+    const { generations } = locations(layout);
+    return directory(generations) && !exists(join(generations, record.generation)) &&
+      !exists(join(generations, ".retiring-" + record.generation));
+  }
+  return Object.freeze({ retired, exclusive, current, verify, preflight, stage, select, remove, removing, pending, begin, finish });
 }

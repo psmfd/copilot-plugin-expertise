@@ -6,7 +6,7 @@ import { platformLayout } from "../service/platform-layout.mjs";
 import { validGeneration } from "../service/installation-manifest.mjs";
 import { runInstalledAdmin } from "./service-installer.mjs";
 
-export function operatorAuthority({ target, arch, reservation, selected, retained }) {
+export function operatorAuthority({ target, arch, reservation, selected, retained, upgradeIntent, beginning }) {
   const layout = platformLayout(target, arch);
   const { generation, manifestSha256 } = selected.selection;
   function releaseFor(name, digest) {
@@ -20,7 +20,8 @@ export function operatorAuthority({ target, arch, reservation, selected, retaine
     }
     return { pins: record.pins, publicKey: record.publicKey, source: join(directory, "runtime"), files };
   }
-  return { target, arch, reservation, release: { generation, manifestSha256 }, releaseFor, operatorPins: selected.pins };
+  return { target, arch, reservation, release: { generation, manifestSha256 }, releaseFor, operatorPins: selected.pins,
+    priorRelease: retained?.selection, upgradeIntent: upgradeIntent ?? null, beginning };
 }
 
 if (import.meta.main) {

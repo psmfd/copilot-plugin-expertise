@@ -38,7 +38,9 @@ for macOS ARM64 and Debian 13 ARM64 and x64. The dedicated service starts
 with no enrolled clients. The independent verifier requires both classical
 and post-quantum signatures before executing the installed operator.
 For a running upgrade the operator checks [application readiness](docs/service-installation.md#application-readiness)
-before retiring the previous generation.
+before retiring the previous generation. An [interrupted upgrade](docs/service-installation.md#upgrade-recovery-and-ordinary-stop)
+can be stopped with current release authorization. Retrying restores the
+original running or stopped state.
 Only disposable guests have been qualified. The x64 runs used emulation.
 See [test evidence and remaining gates](docs/service-implementation-plan.md#phase-6-regression-documentation-and-review).
 Normal plugin setup leaves the service disabled. Never elevate this checkout.

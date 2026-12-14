@@ -127,8 +127,9 @@ See [FIPS 204](https://csrc.nist.gov/pubs/fips/204/final),
 4. The [release verifier](../scripts/service-release-verifier.mjs)
    repeats verification before starting the operator. After a successful
    dry run the controller records the pending selection and sequence in
-   `release-trust.json` before installation or upgrade. Retry only the
-   same action and selection after interruption. Preserve stale locks or
+   `release-trust.json` before installation or upgrade. Resume the
+   same action and selection after interruption. See
+   [ordinary stop during an upgrade](#upgrade-recovery-and-ordinary-stop). Preserve stale locks or
    damaged checkpoints for independent recovery. The verifier checks
    delegation sequence, digest and revocations, both release records,
    and whether the pending action agrees with the retained generation.
@@ -140,8 +141,7 @@ See [FIPS 204](https://csrc.nist.gov/pubs/fips/204/final),
 5. Overlap old and new signing authority through retirement. The exact
    retained catalog may expire during retirement if its key pair remains
    authorized. A pending selection requires separate consent after expiry.
-   A compromised or revoked prior signer may
-   require independent recovery. A lower or equal software version needs
+   A compromised or revoked prior signer may require independent recovery. A lower or equal software version needs
    a fresh generation, higher sequence, unchanged database schema and
    unexpired root authorization binding both exact catalog digests.
 
@@ -397,6 +397,57 @@ arbitrary files or initialize over a damaged database. The platform must
 inhibit automatic restart during maintenance. Power-loss recovery and
 recovery from a stale lock need separate qualification.
 
+### Upgrade recovery and ordinary stop
+
+During an interrupted upgrade of an installed generation, target the
+pending generation with `status`, `stop` or the same `upgrade`. Ordinary
+`stop` requires current release authorization. The verifier checks both
+release packages, then the operator verifies the local transaction and
+registration under the administration lock. Stop disables the job and
+confirms shutdown. It leaves the pending checkpoint, release references
+and original desired state in place. An explicit upgrade retry can therefore
+restart a service that was running before the interruption. Leave the
+transaction pending if it must stay stopped. Direct start, restart,
+uninstall and a different deployment remain blocked.
+
+This exception applies only to an installed upgrade. It does not apply to
+a pending first install or an offline restoration of retained data.
+A signed resume grant authorizes only its matching retry. After revocation
+or expiry, see [independent containment](#interrupted-operations-and-containment).
+
+The [verifier checkpoint](../scripts/service-release-trust.mjs) uses
+version 2. An installed upgrade stores `upgradeIntent` with the installation
+UUID and `desiredState` of `running` or `stopped`. All other operations use
+null. Preflight observes the registered job. The operator rechecks that
+observation under lock before its first mutation. The local
+`service-config.json.upgrade` marker records the configuration pair and
+`resume` flag. Treat disagreement between the two records as a recovery
+failure. Preserve the signed release packages through final publication,
+even after retirement of the previous installed generation.
+
+| Local evidence while the verifier shows a pending upgrade | Recovery on exact retry |
+| --- | --- |
+| Previous selection, no marker | Start local work using the saved intent, including after an explicit stop. |
+| Matching marker and either recorded selection | Resume local work. Verify the selection and never roll back a migrated database. |
+| Replacement selected, no marker | Require the previous generation and retirement directory to be gone. Verify the replacement and reconcile its supervisor. |
+| Missing selection, missing registration or contradictory records | Refuse recovery and preserve evidence for investigation. |
+
+The operator confirms [readiness](#application-readiness) for a running
+target or a disabled, stopped job for a stopped target. The verifier checks
+the exact result before clearing its pending state. If the final write
+fails before publication, the saved intent survives local cleanup. If the
+rename was visible but sync failed, the next mutating request syncs the
+checkpoint directory under lock and validates the visible record.
+
+Completed version 1 checkpoints remain readable. An authorized deployment
+or authority update can convert them without resetting sequence or
+revocations. For a pending version 1 upgrade the verifier needs the
+original protected local marker, bound to the same installation and
+release pair. It cannot infer the old intent from the current PID or
+job state. A missing or damaged legacy marker requires independent
+recovery. Use a verifier and operator supporting the version 2 contract
+for new upgrades.
+
 ### Application readiness
 
 Use `status` to inspect supervisor state and pending transactions. Use
@@ -460,7 +511,8 @@ interrupted start or stop. The controller reports `install-incomplete`
 or `upgrade-incomplete` for that generation without executing its operator.
 A registered Debian unit with the expected fragment, a zero main PID and
 `activating/auto-restart` can also be stopped during its restart delay.
-Containment still requires a signed grant and verified definition. Confirm
+Independent emergency containment requires a signed grant and verified
+definition. Confirm
 that the unit is disabled and inactive before proceeding.
 Unknown states and unregistered running jobs remain blocked.
 

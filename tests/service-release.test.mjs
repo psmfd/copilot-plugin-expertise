@@ -114,7 +114,7 @@ function bundle(t, launcher = "launcher") {
       metadata: { ...window, sequence, version: sequence + ".0.0" },
       signOperator: signing.signer("operator"), signCatalog: signing.signer("catalog"), ...extra });
     return { layout: { ...layout, runtime }, directory, generation: release.generation,
-      roots, policy, delegation: declaration, previous: null, now, approvedCatalog: digest384(encode(release)) };
+      roots, policy, reservation: context.reservation, delegation: declaration, previous: null, now, approvedCatalog: digest384(encode(release)) };
   }
   return { build, first, second };
 }
@@ -161,6 +161,9 @@ test("interruption preserves high-water mark and resumes only the same verified 
     run(path, { args, retained }) {
       assert.ok(path.endsWith("/operator"));
       if (args[0] === "upgrade") assert.equal(retained.selection.generation, "one");
+      if (args[0] === "upgrade" && args[1]) {
+        return { command: "upgrade", status: "ready", dryRun: true, desiredState: "stopped" };
+      }
       if (fail && !args[1]) throw new Error("interruption");
       return { command: args[0], status: args[1] ? "ready" : "stopped", dryRun: !!args[1] };
     },
@@ -388,4 +391,131 @@ test("initialization retries a visible first publication without resetting trust
     assert.equal(saved, data);
   }
   assert.equal(writes, 1);
+});
+
+function transactionHarness(t, desiredState = "running") {
+  const { build, first, second } = bundle(t);
+  const one = build(first, 1);
+  const two = build(second, 2);
+  const io = {
+    bytes: encode(initialTrust(roots, one.delegation, now)), calls: [],
+    hasSelection: () => true,
+    read() { return this.bytes; },
+    commit(previous, next) {
+      assert.deepEqual(previous, this.bytes);
+      const step = JSON.parse(next).pending ? "begin" : "finish";
+      if (this.fault === step) throw new Error("before " + step);
+      this.bytes = next;
+      if (this.fault === step + "-sync") throw new Error("after " + step);
+    },
+    run(_, request) {
+      this.calls.push(request);
+      const [command, option] = request.args;
+      if (option) return { command, dryRun: true, status: "ready", desiredState };
+      if (this.fault === "operator") throw new Error("operator interrupted");
+      return { command, dryRun: false, status: command === "upgrade" ? this.outcome ?? desiredState : "stopped" };
+    },
+  };
+  dispatchVerified(["install"], one, io);
+  io.calls = [];
+  return { io, one, two, upgrade: () => dispatchVerified(["upgrade"], two, io) };
+}
+
+for (const desired of ["running", "stopped"]) {
+  test("finalization persists " + desired + " intent across publication failures", t => {
+    const { io, two, upgrade } = transactionHarness(t, desired);
+    const original = io.bytes;
+    io.fault = "begin";
+    assert.throws(upgrade, /before begin/);
+    assert.deepEqual(io.bytes, original);
+    assert.ok(io.calls.every(c => c.args[1] === "--dry-run"));
+    io.fault = "begin-sync";
+    assert.throws(upgrade, /after begin/);
+    const checkpoint = io.bytes;
+    const intent = { installationId: two.reservation.installationId, desiredState: desired };
+    assert.deepEqual(JSON.parse(checkpoint).upgradeIntent, intent);
+    io.fault = null;
+    io.outcome = desired === "running" ? "stopped" : "running";
+    assert.throws(upgrade);
+    assert.deepEqual(io.bytes, checkpoint);
+    io.outcome = desired;
+    io.fault = "finish";
+    assert.throws(upgrade, /before finish/);
+    assert.deepEqual(io.bytes, checkpoint);
+    assert.deepEqual(io.calls.at(-1).upgradeIntent, intent);
+    assert.equal(io.calls.at(-1).beginning, false);
+    io.fault = "finish-sync";
+    assert.throws(upgrade, /after finish/);
+    const complete = io.bytes;
+    assert.equal(JSON.parse(complete).pending, null);
+    assert.equal(JSON.parse(complete).upgradeIntent, null);
+    assert.equal(JSON.parse(complete).retained, null);
+    io.fault = null;
+    assert.equal(upgrade().status, desired);
+    assert.deepEqual(io.bytes, complete);
+  });
+}
+
+test("ordinary stop during upgrade preserves both releases and requires current authorization", t => {
+  const { io, one, two, upgrade } = transactionHarness(t);
+  io.fault = "operator";
+  assert.throws(upgrade, /operator interrupted/);
+  assert.equal(io.calls.at(-1).beginning, true);
+  io.fault = null;
+  const saved = io.bytes;
+  for (let i = 0; i < 2; ++i) {
+    assert.equal(dispatchVerified(["stop"], two, io).status, "stopped");
+    assert.deepEqual(io.bytes, saved);
+    assert.equal(io.calls.at(-1).retained.selection.generation, "one");
+    assert.equal(io.calls.at(-1).upgradeIntent.desiredState, "running");
+  }
+  const count = io.calls.length;
+  for (const op of ["start", "restart", "install", "uninstall", "verify"]) {
+    assert.throws(() => dispatchVerified([op], two, io));
+  }
+  assert.throws(() => dispatchVerified(["stop"], one, io));
+  assert.throws(() => dispatchVerified(["stop"], { ...two, now: 16000 }, io));
+  assert.throws(() => dispatchVerified(["stop"], { ...two, resume: {} }, io));
+  assert.throws(() => dispatchVerified(["stop"], { ...two, reservation: { installationId: "foreign" } }, io));
+  assert.deepEqual(io.bytes, saved);
+  const frozen = delegate([], { sequence: 2, revoked: [JSON.parse(saved).active.signer] });
+  updateDelegation(io, roots, frozen, now);
+  assert.throws(() => dispatchVerified(["stop"], { ...two, delegation: frozen }, io));
+  assert.equal(io.calls.length, count);
+});
+
+test("v1 upgrades require an exact protected marker and v2 upgrades require well-formed intent", t => {
+  const { io, two, upgrade } = transactionHarness(t);
+  const legacy = state => {
+    const { upgradeIntent, ...prior } = state;
+    return encode({ ...prior, version: 1 });
+  };
+  io.bytes = legacy(JSON.parse(io.bytes));
+  const old = io.bytes;
+  dispatchVerified(["upgrade", "--dry-run"], two, io);
+  assert.equal(io.bytes, old);
+  io.fault = "operator";
+  assert.throws(upgrade, /operator interrupted/);
+  const state = JSON.parse(io.bytes);
+  assert.equal(state.version, 2);
+  const prior = legacy(state);
+  for (const upgradeIntent of [null, {}, { ...state.upgradeIntent, desiredState: "other" },
+    { ...state.upgradeIntent, installationId: "bad" }, { ...state.upgradeIntent, extra: true }]) {
+    io.bytes = encode({ ...state, upgradeIntent });
+    assert.throws(upgrade, /Untrusted service release/);
+  }
+  io.bytes = prior;
+  const config = ({ generation, manifestSha256 }) => ({ version: 1, generation, manifestSha256, ...two.reservation });
+  const marker = { previous: config(state.retained), next: config(state.active), resume: true };
+  for (const invalid of [null, { ...marker, resume: 1 }, { ...marker, next: marker.previous },
+    { ...marker, previous: { ...marker.previous, serviceUid: 900 } }]) {
+    io.readUpgrade = () => encode(invalid);
+    assert.throws(upgrade);
+    assert.deepEqual(io.bytes, prior);
+  }
+  io.readUpgrade = () => encode(marker);
+  assert.throws(upgrade, /operator interrupted/);
+  assert.deepEqual(JSON.parse(io.bytes).upgradeIntent, state.upgradeIntent);
+  io.fault = null;
+  assert.equal(upgrade().status, "running");
 });

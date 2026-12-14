@@ -15,7 +15,7 @@ release checks on macOS ARM64. See the
 [Phase 5D results](#phase-5d-integrated-guest-qualification) for privileged coverage.
 [Phase 6 local results](#phase-6-results-and-review-record) are ready for review.
 [PR #13](https://github.com/psmfd/copilot-plugin-expertise/pull/13) is open against dev.
-See [initial remediation](#pr-13-review-remediation) and [second review verification](#second-review-verification).
+See the [third review verification](#third-review-verification) for the latest recovery tests.
 M4–M7, live migration and production activation remain unapproved.
 Temporary synthetic host grants have been removed.
 
@@ -941,6 +941,59 @@ checks passed.
   and uninstall. No host shares, external guest network, workstation
   installation, production keys or live data. The guest checks simulate
   faults and do not establish physical power-loss durability.
+
+### PR 13 third review
+
+The [third review](https://github.com/psmfd/copilot-plugin-expertise/pull/13#pullrequestreview-6331893644)
+identified two recovery gaps after the 19 inline threads were resolved.
+All four phases, isolated guest retests and publication after validation
+were approved on December 14.
+
+1. Permit ordinary authenticated stop during a pending installed upgrade.
+   Keep its transaction and desired state for an explicit upgrade retry.
+2. Persist the installation and desired state in a versioned verifier
+   checkpoint. Reconcile local progress through final checkpoint publication.
+3. Inject failures around local and verifier commits. Exercise recovery in
+   disposable macOS ARM64, Debian 13 ARM64 and emulated Debian 13 x64 guests.
+4. Update operator documentation, publish evidence and obtain re-review.
+   Merge and production activation remain separate.
+
+#### Third review verification
+
+The [verifier](../scripts/service-release-trust.mjs) now permits a
+currently authorized stop of the exact pending installed upgrade. It
+keeps both release references and the version 2 installation and
+desired-state binding. The [operator](../scripts/service-admin.mjs)
+checks the initial observation under lock and reconciles both sides of
+local marker cleanup. See [upgrade recovery](service-installation.md#upgrade-recovery-and-ordinary-stop)
+for the state combinations and version 1 limits.
+
+- Node 24.17.0 on macOS ARM64 passed 266/266 tests. The loopback-only
+  sandbox ran 258 and eight isolated search tests ran separately.
+  Three repeated lifecycle, adapter and administration runs passed
+  31/31 each. The macOS subset passed 58/58 including Clang analysis.
+  No skips. Offline runtime, launcher, administration and hybrid release
+  verification passed with pinned Node 24.24.0. Syntax, workflow, plist,
+  link, whitespace and working-tree secret checks passed.
+- [Release tests](../tests/service-release.test.mjs) cover both sides of
+  initial and final checkpoint publication, result mismatch, revoked
+  and expired authorization, unchanged stop checkpoints and legacy marker
+  validation. [Administration tests](../tests/service-admin.test.mjs)
+  cover drift after preflight, missing and conflicting evidence, ordinary
+  stop, readiness and supervisor recovery for both desired states.
+- Disposable macOS ARM64, Debian 13 ARM64 and emulated Debian 13 x64
+  each used three signed synthetic releases. The guest harness refused
+  the final native checkpoint write after local retirement and marker
+  cleanup. Two ordinary stops preserved the pending checkpoint bytes.
+  After cold boot, retry restored running service and verified readiness.
+  The stopped case interrupted dispatch before operator mutation and
+  again before final publication. Retry preserved stopped state. All
+  targets verified and uninstalled. The harness injected failures in
+  its own process without changing the signed packages or adding an
+  installed fault switch. These checks do not simulate sudden power loss.
+- No external guest network, host shares, production data or workstation
+  installation. The earlier macOS startup exit remains unexplained.
+  Production activation and merge require separate approval.
 
 ### Approved scope and decisions
 

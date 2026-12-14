@@ -115,7 +115,11 @@ function generationProvider(layout, policy, native, releaseFor, executable) {
     run(tool(record), ["--retire", record.generation]);
     check(!exists(destination(record)));
   }
-  return { verify, preflight, stage, retire };
+  function retired(_, record) {
+    verifyProtectedDirectory(layout.generations, policy);
+    return !exists(destination(record)) && !exists(join(layout.generations, ".retiring-" + record.generation));
+  }
+  return { verify, preflight, stage, retire, retired };
 }
 
 export function verifyRunningProcess(observe, probe) {
@@ -184,7 +188,8 @@ function platformProvider(layout, reservation, records, native, store, bootstrap
 
 // The external verifier must authenticate the entire operator bundle,
 // including the initial descriptor inspector, before this module is loaded.
-export function installedContext({ target, arch, reservation, release, releaseFor, operatorPins }) {
+export function installedContext({ target, arch, reservation, release, releaseFor, operatorPins,
+  priorRelease, upgradeIntent, beginning }) {
   const layout = platformLayout(target, arch);
   check(process.getuid() === 0 && process.geteuid() === 0 && process.arch === arch &&
     process.platform === (target === "macos" ? "darwin" : "linux"));
@@ -218,7 +223,7 @@ export function installedContext({ target, arch, reservation, release, releaseFo
   const store = installedStore(records, generationProvider(layout, policy, native, releaseFor, executable));
   const bootstrap = platformBootstrap(target, arch, { releaseFor, inspectAcl, writer, writerPin });
   const platform = platformProvider(layout, reservation, records, native, store, bootstrap);
-  return { target, arch, reservation, release, store, bootstrap, platform };
+  return { target, arch, reservation, release, store, bootstrap, platform, priorRelease, upgradeIntent, beginning };
 }
 
 export function runInstalledAdmin(args, authority, write = console.log) {

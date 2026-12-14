@@ -326,3 +326,66 @@ test("a failed readiness check after migration preserves the upgrade and blocks 
   assert.equal((await administer(["upgrade"], second)).status, "running");
   assert.equal(actions.filter(action => action === "migrate").length, 1);
 });
+
+function upgradeFixture(t, desiredState) {
+  const fx = fixture(t, 34111, "debian13", "arm64");
+  const { first, second, platform } = fx;
+  const upgradeIntent = { installationId: first.reservation.installationId, desiredState };
+  const context = { ...second, priorRelease: first.release, upgradeIntent };
+  platform.start = () => { platform.supervisor = "running"; };
+  platform.stop = () => { platform.supervisor = "stopped"; };
+  platform.ready = () => true;
+  return { ...fx, context };
+}
+
+for (const desired of ["running", "stopped"]) {
+  test("verifier restores " + desired + " after local cleanup and a failed final commit", async t => {
+    const { first, context, paths, platform } = upgradeFixture(t, desired);
+    await administer(["install"], first);
+    platform.supervisor = desired;
+    const plan = await administer(["upgrade", "--dry-run"], { ...context, upgradeIntent: null });
+    assert.equal(plan.desiredState, desired);
+    await administer(["upgrade"], { ...context, beginning: true });
+    assert.equal(existsSync(paths.configuration + ".upgrade"), false);
+    assert.equal(existsSync(join(paths.generations, "one")), false);
+    for (const state of ["failed", "auto-restart", "disabled-running", "enabled-unloaded", "stopped"]) {
+      platform.supervisor = state;
+      assert.equal((await administer(["upgrade"], context)).status, desired);
+    }
+    platform.supervisor = "running";
+    for (let i = 0; i < 2; i++) assert.equal((await administer(["stop"], context)).status, "stopped");
+    assert.equal((await administer(["upgrade"], context)).status, desired);
+    mkdirSync(join(paths.generations, ".retiring-one"));
+    await assert.rejects(administer(["upgrade"], context));
+  });
+}
+
+test("preflight drift, contradictory markers and mismatched bindings fail closed", async t => {
+  const { first, context, paths, platform } = upgradeFixture(t, "running");
+  await administer(["install"], first);
+  const before = snapshot(paths.generations);
+  await assert.rejects(administer(["upgrade"], { ...context, beginning: true }));
+  assert.equal(snapshot(paths.generations), before);
+  platform.supervisor = "running";
+  // Stop before the local marker exists. Retry still remembers running.
+  await administer(["stop"], context);
+  platform.ready = () => false;
+  await assert.rejects(administer(["upgrade"], context));
+  const bytes = readFileSync(paths.configuration + ".upgrade");
+  assert.equal(JSON.parse(bytes).resume, true);
+  for (const change of [
+    { upgradeIntent: null },
+    { upgradeIntent: { ...context.upgradeIntent, desiredState: "stopped" } },
+    { upgradeIntent: { ...context.upgradeIntent, installationId: "wrong" } },
+    { priorRelease: { ...first.release, manifestSha256: "a".repeat(64) } },
+  ]) {
+    await assert.rejects(administer(["upgrade"], { ...context, ...change }));
+    await assert.rejects(administer(["stop"], { ...context, ...change }));
+  }
+  platform.supervisor = "auto-restart";
+  await administer(["stop"], context);
+  assert.deepEqual(readFileSync(paths.configuration + ".upgrade"), bytes);
+  assert.equal(platform.supervisor, "stopped");
+  platform.ready = () => true;
+  assert.equal((await administer(["upgrade"], context)).status, "running");
+});
